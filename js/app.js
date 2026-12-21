@@ -174,9 +174,29 @@
   };
 
   // =========================================================================
+  // KONFIGURASI DEFAULT HEADER & FOOTER (BRANDING)
+  // =========================================================================
+  var BRANDING_STORAGE_KEY = 'ptun_branding_settings';
+  var DEFAULT_BRANDING = {
+    brandTitle: 'PTUN.PLG',
+    brandSub: 'Kertas Kerja Perkara',
+    logoUrl: '',
+    headerTitle: 'Dashboard Kertas Kerja Perkara',
+    headerSubtitle: 'Ringkasan eksekutif perkara Banding, Kasasi, PK & Eksekusi — PTUN Palembang.',
+    showAdminGreeting: true,
+    showGlobalSearch: true,
+    footerLeft: '© 2026 Pengadilan Tata Usaha Negara Palembang (PTUN.PLG) — Sistem Monitoring Kertas Kerja Perkara',
+    footerRight: '',
+    footerLinkLabel: '',
+    footerLinkUrl: '',
+    showFooter: true,
+  };
+
+  // =========================================================================
   // STATE APLIKASI
   // =========================================================================
   var allCases = [];
+  var branding = loadLocalBranding();
   var isPreviewOverride = false;
   var lastSourceLabel = 'Preview Lokal';
   var lastSyncText = '';
@@ -249,6 +269,151 @@
 
   function isAdmin() {
     return !!(window.API.getToken() && window.API.getUser());
+  }
+
+  // =========================================================================
+  // PENGATURAN BRANDING HEADER & FOOTER (LOCALSTORAGE + GOOGLE SHEETS)
+  // =========================================================================
+  function isValidHttpUrl(url) {
+    return /^https?:\/\/.+/i.test(String(url || '').trim());
+  }
+
+  function sanitizeBranding(obj) {
+    var src = obj && typeof obj === 'object' ? obj : {};
+    return {
+      brandTitle: String(src.brandTitle !== undefined && src.brandTitle !== null ? src.brandTitle : DEFAULT_BRANDING.brandTitle).trim().slice(0, 60) || DEFAULT_BRANDING.brandTitle,
+      brandSub: String(src.brandSub !== undefined && src.brandSub !== null ? src.brandSub : DEFAULT_BRANDING.brandSub).trim().slice(0, 80),
+      logoUrl: String(src.logoUrl !== undefined && src.logoUrl !== null ? src.logoUrl : DEFAULT_BRANDING.logoUrl).trim().slice(0, 300),
+      headerTitle: String(src.headerTitle !== undefined && src.headerTitle !== null ? src.headerTitle : DEFAULT_BRANDING.headerTitle).trim().slice(0, 120) || DEFAULT_BRANDING.headerTitle,
+      headerSubtitle: String(src.headerSubtitle !== undefined && src.headerSubtitle !== null ? src.headerSubtitle : DEFAULT_BRANDING.headerSubtitle).trim().slice(0, 200),
+      showAdminGreeting: src.showAdminGreeting === undefined ? DEFAULT_BRANDING.showAdminGreeting : !!src.showAdminGreeting,
+      showGlobalSearch: src.showGlobalSearch === undefined ? DEFAULT_BRANDING.showGlobalSearch : !!src.showGlobalSearch,
+      footerLeft: String(src.footerLeft !== undefined && src.footerLeft !== null ? src.footerLeft : DEFAULT_BRANDING.footerLeft).trim().slice(0, 220),
+      footerRight: String(src.footerRight !== undefined && src.footerRight !== null ? src.footerRight : DEFAULT_BRANDING.footerRight).trim().slice(0, 160),
+      footerLinkLabel: String(src.footerLinkLabel !== undefined && src.footerLinkLabel !== null ? src.footerLinkLabel : DEFAULT_BRANDING.footerLinkLabel).trim().slice(0, 60),
+      footerLinkUrl: String(src.footerLinkUrl !== undefined && src.footerLinkUrl !== null ? src.footerLinkUrl : DEFAULT_BRANDING.footerLinkUrl).trim().slice(0, 300),
+      showFooter: src.showFooter === undefined ? DEFAULT_BRANDING.showFooter : !!src.showFooter,
+    };
+  }
+
+  function loadLocalBranding() {
+    try {
+      var raw = localStorage.getItem(BRANDING_STORAGE_KEY);
+      if (raw) return sanitizeBranding(JSON.parse(raw));
+    } catch (e) { /* ignore */ }
+    return sanitizeBranding(DEFAULT_BRANDING);
+  }
+
+  function saveLocalBranding(obj) {
+    try {
+      localStorage.setItem(BRANDING_STORAGE_KEY, JSON.stringify(obj));
+    } catch (e) { /* ignore */ }
+  }
+
+  function applyLogoElement(iconEl, imgEl, url) {
+    var clean = String(url || '').trim();
+    if (isValidHttpUrl(clean) && imgEl) {
+      imgEl.onload = function () {
+        imgEl.classList.remove('hidden');
+        if (iconEl) iconEl.classList.add('hidden');
+      };
+      imgEl.onerror = function () {
+        imgEl.classList.add('hidden');
+        imgEl.removeAttribute('src');
+        if (iconEl) iconEl.classList.remove('hidden');
+      };
+      imgEl.src = clean;
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
+        imgEl.classList.remove('hidden');
+        if (iconEl) iconEl.classList.add('hidden');
+      }
+    } else {
+      if (imgEl) {
+        imgEl.classList.add('hidden');
+        imgEl.removeAttribute('src');
+      }
+      if (iconEl) iconEl.classList.remove('hidden');
+    }
+  }
+
+  function getAutoFooterSyncText() {
+    if (window.API.isLiveMode() && !isPreviewOverride) {
+      return 'Live Google Sheets' + (lastSyncText ? ' • Sinkron: ' + lastSyncText : '');
+    }
+    if (isPreviewOverride) {
+      return 'Preview File Lokal: ' + lastSourceLabel;
+    }
+    return 'Mode Preview Lokal • Google Sheets REST API v2.0';
+  }
+
+  function applyBrandingUI() {
+    var b = branding || DEFAULT_BRANDING;
+
+    // 1. Brand Sidebar
+    var sbTitle = document.getElementById('sidebarBrandTitle');
+    var sbSub = document.getElementById('sidebarBrandSub');
+    if (sbTitle) sbTitle.textContent = b.brandTitle;
+    if (sbSub) {
+      sbSub.textContent = b.brandSub;
+      sbSub.classList.toggle('hidden', !b.brandSub);
+    }
+    applyLogoElement(
+      document.getElementById('sidebarLogoIcon'),
+      document.getElementById('sidebarLogoImg'),
+      b.logoUrl
+    );
+
+    // 2. Top Utility Bar (Global Search)
+    var gSearchWrap = document.getElementById('globalSearchWrap');
+    if (gSearchWrap) gSearchWrap.classList.toggle('hidden', !b.showGlobalSearch);
+
+    // 3. Header Dashboard (Judul & Subjudul)
+    var greeting = document.getElementById('greetingHeading');
+    var greetingSub = document.getElementById('greetingSub');
+    var logged = isAdmin();
+    var user = window.API.getUser();
+    if (greeting) {
+      if (logged && user && b.showAdminGreeting) {
+        greeting.textContent = 'Selamat datang, ' + (user.nama || user.username || 'Administrator');
+      } else {
+        greeting.textContent = b.headerTitle;
+      }
+    }
+    if (greetingSub) {
+      greetingSub.textContent = b.headerSubtitle;
+      greetingSub.classList.toggle('hidden', !b.headerSubtitle);
+    }
+    document.title = b.headerTitle + ' — ' + b.brandTitle;
+
+    // 4. Footer Aplikasi
+    var footerEl = document.getElementById('appFooter');
+    var footerLeftEl = document.getElementById('footerLeftText');
+    var footerLinkA = document.getElementById('footerLinkAnchor');
+    var footerLinkTxt = document.getElementById('footerLinkText');
+    var footerRightEl = document.getElementById('footerSyncInfo');
+
+    if (footerEl) footerEl.classList.toggle('hidden', !b.showFooter);
+    if (footerLeftEl) footerLeftEl.textContent = b.footerLeft;
+    if (footerLinkA && footerLinkTxt) {
+      if (b.footerLinkLabel && isValidHttpUrl(b.footerLinkUrl)) {
+        footerLinkTxt.textContent = b.footerLinkLabel;
+        footerLinkA.href = b.footerLinkUrl;
+        footerLinkA.classList.remove('hidden');
+      } else {
+        footerLinkA.classList.add('hidden');
+        footerLinkA.href = '#';
+      }
+    }
+    if (footerRightEl) {
+      footerRightEl.textContent = b.footerRight || getAutoFooterSyncText();
+    }
+  }
+
+  function syncBrandingFromServer(serverBranding) {
+    if (!serverBranding || typeof serverBranding !== 'object') return;
+    branding = sanitizeBranding(serverBranding);
+    saveLocalBranding(branding);
+    applyBrandingUI();
   }
 
   function getCasesForYearFilter() {
@@ -350,7 +515,7 @@
       txt.textContent = 'Live Google Sheets';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer';
       latTxt.textContent = 'Tersambung Live ke Google Sheets • ' + msInfo;
-      footerInfo.textContent = 'Live Google Sheets' + (lastSyncText ? ' • Sinkron: ' + lastSyncText : '');
+      footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
 
       promoDot.className = 'w-2 h-2 rounded-full bg-emerald-300';
       promoTitle.textContent = 'Google Sheets Live';
@@ -361,7 +526,7 @@
       txt.textContent = 'Preview File Excel';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition-colors cursor-pointer';
       latTxt.textContent = 'Pratinjau lokal dari ' + lastSourceLabel + ' (belum disimpan ke Google Sheets)';
-      footerInfo.textContent = 'Preview File Lokal: ' + lastSourceLabel;
+      footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
 
       promoDot.className = 'w-2 h-2 rounded-full bg-sky-200';
       promoTitle.textContent = 'Preview File Excel';
@@ -372,7 +537,7 @@
       txt.textContent = 'Mode Preview Lokal';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer';
       latTxt.textContent = 'Mode Preview Lokal (64 data 2026) — hubungkan URL GAS untuk database Google Sheets';
-      footerInfo.textContent = 'Mode Preview Lokal • Google Sheets REST API v2.0';
+      footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
 
       promoDot.className = 'w-2 h-2 rounded-full bg-amber-300';
       promoTitle.textContent = 'Hubungkan Google Sheets';
@@ -402,7 +567,6 @@
       roleEl.textContent = 'Admin PTUN.PLG';
       ddTitle.textContent = displayName;
       ddSub.textContent = 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
-      greeting.textContent = 'Selamat datang, ' + displayName;
       document.getElementById('adminModalSubtitle').textContent = 'Masuk sebagai ' + displayName + ' (' + user.username + ')';
     } else {
       avatarEl.textContent = 'PB';
@@ -411,9 +575,10 @@
       roleEl.textContent = 'Login Admin';
       ddTitle.textContent = 'Akses Publik / Pimpinan';
       ddSub.textContent = 'Masuk sebagai Admin untuk CRUD';
-      greeting.textContent = 'Dashboard Kertas Kerja Perkara';
       document.getElementById('adminModalSubtitle').textContent = 'Hubungkan Google Apps Script REST API';
     }
+
+    applyBrandingUI();
 
     document.getElementById('ddLogin').classList.toggle('hidden', logged);
     document.getElementById('ddLogout').classList.toggle('hidden', !logged);
@@ -439,6 +604,7 @@
         allCases = data.cases;
         if (o.resetOverride) isPreviewOverride = false;
         lastSyncText = data.lastSync || '';
+        if (data.branding) syncBrandingFromServer(data.branding);
         populateYearSelectors();
         refreshAllViews();
         updateConnectionUI();
@@ -1733,18 +1899,251 @@
   }
 
   function switchAdminTab(tabId) {
+    var adminOnly = ['header', 'footer', 'sandi', 'users', 'audit'];
+    if (adminOnly.indexOf(tabId) !== -1 && !isAdmin()) tabId = 'koneksi';
     document.querySelectorAll('.admin-tab').forEach(function (b) {
       var active = b.getAttribute('data-atab') === tabId;
-      b.className = 'admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ' +
-        (b.classList.contains('admin-only-tab') ? 'admin-only-tab ' : '') +
-        (b.classList.contains('admin-only-tab') && !isAdmin() ? 'hidden ' : '') +
-        (active ? 'bg-[#0B1F3A] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200');
+      var isOnly = b.classList.contains('admin-only-tab');
+      b.className = 'admin-tab inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ' +
+        (isOnly ? 'admin-only-tab ' : '') +
+        (isOnly && !isAdmin() ? 'hidden ' : '') +
+        (active ? 'bg-[#0B1F3A] text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200');
     });
     document.querySelectorAll('.admin-tab-pane').forEach(function (p) {
       p.classList.toggle('hidden', p.id !== 'atab-' + tabId);
     });
-    if (tabId === 'users' && isAdmin()) loadAdminUsers();
-    if (tabId === 'audit' && isAdmin()) loadAuditLogsModal();
+    if (tabId === 'users') loadAdminUsers();
+    if (tabId === 'audit') loadAuditLogsModal();
+    if (tabId === 'header') populateHeaderForm();
+    if (tabId === 'footer') populateFooterForm();
+    if (tabId === 'sandi') resetPasswordForm();
+    refreshIcons();
+  }
+
+  // ---------- Pesan form (sukses/gagal/info) ----------
+  function showFormMsg(el, type, text) {
+    if (!el) return;
+    var cls = type === 'error'
+      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+      : type === 'warning'
+      ? 'bg-amber-50 text-amber-800 border border-amber-200'
+      : 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+    el.className = 'p-3 rounded-xl text-xs font-medium ' + cls;
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+
+  // ---------- TAB HEADER ----------
+  function populateHeaderForm() {
+    var b = branding;
+    document.getElementById('hdMessage').classList.add('hidden');
+    document.getElementById('hdBrandTitle').value = b.brandTitle;
+    document.getElementById('hdBrandSub').value = b.brandSub;
+    document.getElementById('hdLogoUrl').value = b.logoUrl;
+    document.getElementById('hdHeaderTitle').value = b.headerTitle;
+    document.getElementById('hdHeaderSubtitle').value = b.headerSubtitle;
+    document.getElementById('hdShowGreeting').checked = !!b.showAdminGreeting;
+    document.getElementById('hdShowSearch').checked = !!b.showGlobalSearch;
+    updateHeaderPreview();
+  }
+
+  function readHeaderForm() {
+    return {
+      brandTitle: document.getElementById('hdBrandTitle').value.trim(),
+      brandSub: document.getElementById('hdBrandSub').value.trim(),
+      logoUrl: document.getElementById('hdLogoUrl').value.trim(),
+      headerTitle: document.getElementById('hdHeaderTitle').value.trim(),
+      headerSubtitle: document.getElementById('hdHeaderSubtitle').value.trim(),
+      showAdminGreeting: document.getElementById('hdShowGreeting').checked,
+      showGlobalSearch: document.getElementById('hdShowSearch').checked,
+    };
+  }
+
+  function updateHeaderPreview() {
+    var f = readHeaderForm();
+    document.getElementById('prevBrandTitle').textContent = f.brandTitle || DEFAULT_BRANDING.brandTitle;
+    document.getElementById('prevBrandSub').textContent = f.brandSub;
+    document.getElementById('prevHeaderTitle').textContent = f.headerTitle || DEFAULT_BRANDING.headerTitle;
+    document.getElementById('prevHeaderSub').textContent = f.headerSubtitle;
+    applyLogoElement(document.getElementById('prevLogoIcon'), document.getElementById('prevLogoImg'), f.logoUrl);
+  }
+
+  // ---------- TAB FOOTER ----------
+  function populateFooterForm() {
+    var b = branding;
+    document.getElementById('ftMessage').classList.add('hidden');
+    document.getElementById('ftLeft').value = b.footerLeft;
+    document.getElementById('ftRight').value = b.footerRight;
+    document.getElementById('ftLinkLabel').value = b.footerLinkLabel;
+    document.getElementById('ftLinkUrl').value = b.footerLinkUrl;
+    document.getElementById('ftShowFooter').checked = !!b.showFooter;
+    updateFooterPreview();
+  }
+
+  function readFooterForm() {
+    return {
+      footerLeft: document.getElementById('ftLeft').value.trim(),
+      footerRight: document.getElementById('ftRight').value.trim(),
+      footerLinkLabel: document.getElementById('ftLinkLabel').value.trim(),
+      footerLinkUrl: document.getElementById('ftLinkUrl').value.trim(),
+      showFooter: document.getElementById('ftShowFooter').checked,
+    };
+  }
+
+  function updateFooterPreview() {
+    var f = readFooterForm();
+    document.getElementById('prevFooterLeft').textContent = f.footerLeft;
+    document.getElementById('prevFooterRight').textContent = f.footerRight || getAutoFooterSyncText();
+    var lnk = document.getElementById('prevFooterLink');
+    var showLink = !!f.footerLinkLabel && isValidHttpUrl(f.footerLinkUrl);
+    lnk.textContent = f.footerLinkLabel;
+    lnk.classList.toggle('hidden', !showLink);
+    var bar = document.getElementById('prevFooterBar');
+    bar.style.opacity = f.showFooter ? '1' : '0.35';
+    var badge = document.getElementById('prevFooterVisBadge');
+    badge.textContent = f.showFooter ? 'Tampil' : 'Disembunyikan';
+    badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold ' + (f.showFooter ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600');
+  }
+
+  // ---------- SIMPAN BRANDING (lokal 0 ms + Google Sheets) ----------
+  function saveBranding(partial, msgEl, btn) {
+    var merged = sanitizeBranding(Object.assign({}, branding, partial));
+    if (merged.logoUrl && !isValidHttpUrl(merged.logoUrl)) {
+      showFormMsg(msgEl, 'error', 'URL logo harus diawali http:// atau https://');
+      return Promise.resolve(false);
+    }
+    if (merged.footerLinkUrl && !isValidHttpUrl(merged.footerLinkUrl)) {
+      showFormMsg(msgEl, 'error', 'URL tautan footer harus diawali http:// atau https://');
+      return Promise.resolve(false);
+    }
+    branding = merged;
+    saveLocalBranding(branding);
+    applyBrandingUI();
+
+    if (!(window.API.isLiveMode() && isAdmin())) {
+      showFormMsg(msgEl, 'success', 'Tersimpan di browser ini. Hubungkan Google Sheets + login Admin agar berlaku di semua perangkat.');
+      return Promise.resolve(true);
+    }
+    if (btn) btn.disabled = true;
+    return window.API.call('admin.branding.save', branding)
+      .then(function (r) {
+        if (btn) btn.disabled = false;
+        if (r && r.branding) {
+          branding = sanitizeBranding(r.branding);
+          saveLocalBranding(branding);
+          applyBrandingUI();
+        }
+        window.API.clearSwrCache();
+        showFormMsg(msgEl, 'success', (r && r.message) || 'Pengaturan tersimpan ke Google Sheets.');
+        showToast('Tampilan diperbarui & disimpan ke Google Sheets.', 'success');
+        return true;
+      })
+      .catch(function (err) {
+        if (btn) btn.disabled = false;
+        if (err && (err.code === 'NOT_FOUND' || err.code === 'UNKNOWN_ACTION' || /tidak dikenal|not found/i.test(err.message || ''))) {
+          showFormMsg(msgEl, 'warning', 'Tersimpan di browser ini. Agar tersimpan permanen ke Google Sheets, perbarui berkas 04_PerkaraService.gs & 05_ApiRouter.gs di Apps Script lalu Deploy ulang.');
+        } else {
+          showFormMsg(msgEl, 'warning', 'Tersimpan di browser, tapi gagal ke Google Sheets: ' + (err.message || 'error'));
+        }
+        return true;
+      });
+  }
+
+  // ---------- TAB GANTI SANDI ----------
+  function evaluatePassword(pw, confirmPw) {
+    var rules = {
+      len: pw.length >= 8,
+      kase: /[a-z]/.test(pw) && /[A-Z]/.test(pw),
+      num: /\d/.test(pw),
+      match: pw.length > 0 && pw === confirmPw,
+    };
+    var score = 0;
+    if (pw.length >= 8) score++;
+    if (rules.kase) score++;
+    if (rules.num) score++;
+    if (/[^A-Za-z0-9]/.test(pw) && pw.length >= 12) score++;
+    if (pw.length > 0 && score === 0) score = 1;
+    return { rules: rules, score: pw.length === 0 ? 0 : score };
+  }
+
+  function setRule(id, ok) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.className = 'flex items-center gap-1.5 font-medium ' + (ok ? 'text-emerald-700' : 'text-slate-400');
+    var dot = el.querySelector('span');
+    if (dot) dot.className = 'w-2 h-2 rounded-full ' + (ok ? 'bg-emerald-500' : 'bg-slate-300');
+  }
+
+  function updatePasswordMeter() {
+    var pw = document.getElementById('cpNew').value;
+    var cf = document.getElementById('cpConfirm').value;
+    var ev = evaluatePassword(pw, cf);
+    var palette = ['bg-slate-200', 'bg-rose-500', 'bg-amber-500', 'bg-blue-500', 'bg-emerald-500'];
+    var labels = ['Belum diisi', 'Lemah', 'Cukup', 'Kuat', 'Sangat Kuat'];
+    var labelCls = ['text-slate-400', 'text-rose-600', 'text-amber-600', 'text-blue-600', 'text-emerald-600'];
+    var bars = document.querySelectorAll('#pwStrengthBars span');
+    bars.forEach(function (s, i) {
+      s.className = 'rounded-full transition-colors duration-300 ' + (i < ev.score ? palette[ev.score] : 'bg-slate-200');
+    });
+    var lbl = document.getElementById('pwStrengthLabel');
+    lbl.textContent = labels[ev.score];
+    lbl.className = 'font-bold ' + labelCls[ev.score];
+    setRule('pwRuleLen', ev.rules.len);
+    setRule('pwRuleCase', ev.rules.kase);
+    setRule('pwRuleNum', ev.rules.num);
+    setRule('pwRuleMatch', ev.rules.match);
+    return ev;
+  }
+
+  function setPwVisibility(inputId, visible) {
+    var input = document.getElementById(inputId);
+    var btn = document.querySelector('[data-toggle-pw="' + inputId + '"]');
+    if (!input) return;
+    input.type = visible ? 'text' : 'password';
+    if (btn) {
+      btn.innerHTML = '<i data-lucide="' + (visible ? 'eye-off' : 'eye') + '" class="w-4 h-4"></i>';
+    }
+  }
+
+  function resetPasswordForm() {
+    var user = window.API.getUser() || {};
+    document.getElementById('cpAccountBadge').textContent = '@' + (user.username || 'admin');
+    document.getElementById('changePasswordForm').reset();
+    document.getElementById('cpMessage').classList.add('hidden');
+    document.getElementById('btnCopyNewPass').classList.add('hidden');
+    ['cpOld', 'cpNew', 'cpConfirm'].forEach(function (id) { setPwVisibility(id, false); });
+    updatePasswordMeter();
+  }
+
+  function generateStrongPassword(len) {
+    var upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    var lower = 'abcdefghijkmnopqrstuvwxyz';
+    var digits = '23456789';
+    var symbols = '!@#$%*?-_+';
+    var all = upper + lower + digits + symbols;
+    var n = len || 14;
+    var buf = new Uint32Array(n + 4);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(buf);
+    } else {
+      var seed = Date.now();
+      for (var k = 0; k < buf.length; k++) {
+        seed = (seed * 1103515245 + 12345) >>> 0;
+        buf[k] = seed;
+      }
+    }
+    var chars = [
+      upper[buf[0] % upper.length],
+      lower[buf[1] % lower.length],
+      digits[buf[2] % digits.length],
+      symbols[buf[3] % symbols.length],
+    ];
+    for (var i = 4; i < n; i++) chars.push(all[buf[i] % all.length]);
+    for (var j = chars.length - 1; j > 0; j--) {
+      var r = buf[(j + 4) % buf.length] % (j + 1);
+      var t = chars[j]; chars[j] = chars[r]; chars[r] = t;
+    }
+    return chars.join('');
   }
 
   function loadAdminServerInfo() {
@@ -1860,6 +2259,7 @@
       if (!isPreviewOverride && data && Array.isArray(data.cases)) {
         allCases = data.cases;
         lastSyncText = data.lastSync || '';
+        if (data.branding) syncBrandingFromServer(data.branding);
         populateYearSelectors();
         refreshAllViews();
         updateConnectionUI();
@@ -1867,6 +2267,7 @@
     });
 
     window.API.warmUp();
+    applyBrandingUI();
     updateAuthUI();
     updateConnectionUI();
     loadData({ force: false });
@@ -2160,32 +2561,115 @@
         .catch(function (err) { showToast(err.message, 'error'); });
     });
 
+    // ---------- Ganti Sandi: toggle mata, meter kekuatan, generator, salin ----------
+    document.getElementById('atab-sandi').addEventListener('click', function (e) {
+      var tg = e.target.closest('[data-toggle-pw]');
+      if (!tg) return;
+      var id = tg.getAttribute('data-toggle-pw');
+      var inp = document.getElementById(id);
+      setPwVisibility(id, inp.type === 'password');
+      refreshIcons();
+    });
+    document.getElementById('cpNew').addEventListener('input', updatePasswordMeter);
+    document.getElementById('cpConfirm').addEventListener('input', updatePasswordMeter);
+    document.getElementById('btnGenStrongPass').addEventListener('click', function () {
+      var pw = generateStrongPassword(14);
+      document.getElementById('cpNew').value = pw;
+      document.getElementById('cpConfirm').value = pw;
+      setPwVisibility('cpNew', true);
+      setPwVisibility('cpConfirm', true);
+      document.getElementById('btnCopyNewPass').classList.remove('hidden');
+      updatePasswordMeter();
+      refreshIcons();
+      showToast('Sandi kuat dibuat. Salin & simpan di tempat aman sebelum disimpan.', 'success');
+    });
+    document.getElementById('btnCopyNewPass').addEventListener('click', function () {
+      var val = document.getElementById('cpNew').value;
+      if (!val) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val)
+          .then(function () { showToast('Sandi baru disalin ke clipboard.', 'success'); })
+          .catch(function () { showToast('Gagal menyalin. Salin manual dari kolom sandi.', 'warning'); });
+      } else {
+        var inp = document.getElementById('cpNew');
+        inp.select();
+        try { document.execCommand('copy'); showToast('Sandi baru disalin.', 'success'); } catch (er) { showToast('Salin manual dari kolom sandi.', 'warning'); }
+      }
+    });
+
     document.getElementById('changePasswordForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var msgBox = document.getElementById('cpMessage');
       var oldP = document.getElementById('cpOld').value;
       var newP = document.getElementById('cpNew').value;
-      var cfmP = document.getElementById('cpConfirm').value;
-      if (newP !== cfmP) {
-        msgBox.className = 'p-3 rounded-xl text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
-        msgBox.textContent = 'Konfirmasi kata sandi baru tidak cocok.';
-        msgBox.classList.remove('hidden');
-        return;
-      }
+      var ev = updatePasswordMeter();
+      if (!ev.rules.len) { showFormMsg(msgBox, 'error', 'Kata sandi baru minimal 8 karakter.'); return; }
+      if (!ev.rules.match) { showFormMsg(msgBox, 'error', 'Konfirmasi kata sandi baru tidak cocok.'); return; }
+      if (oldP === newP) { showFormMsg(msgBox, 'error', 'Kata sandi baru harus berbeda dari sandi lama.'); return; }
+      if (!window.API.isLiveMode()) { showFormMsg(msgBox, 'error', 'Hubungkan Google Sheets (URL GAS) terlebih dahulu.'); return; }
+      var btn = document.getElementById('btnSubmitChangePass');
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
       window.API.call('auth.changePassword', { oldPassword: oldP, newPassword: newP })
         .then(function (r) {
-          if (r.token) window.API.saveSession(r.token, window.API.getUser());
-          msgBox.className = 'p-3 rounded-xl text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
-          msgBox.textContent = r.message || 'Kata sandi diperbarui.';
-          msgBox.classList.remove('hidden');
-          document.getElementById('changePasswordForm').reset();
+          btn.disabled = false;
+          btn.classList.remove('opacity-60');
+          if (r && r.token) window.API.saveSession(r.token, window.API.getUser());
+          resetPasswordForm();
+          showFormMsg(msgBox, 'success', (r && r.message) || 'Kata sandi berhasil diperbarui.');
+          showToast('Kata sandi Admin berhasil diperbarui.', 'success');
         })
         .catch(function (err) {
-          msgBox.className = 'p-3 rounded-xl text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
-          msgBox.textContent = err.message;
-          msgBox.classList.remove('hidden');
+          btn.disabled = false;
+          btn.classList.remove('opacity-60');
+          showFormMsg(msgBox, 'error', err.message || 'Gagal memperbarui kata sandi.');
         });
     });
+
+    // ---------- Header & Footer: live preview + simpan + reset ----------
+    var hdForm = document.getElementById('headerSettingsForm');
+    hdForm.addEventListener('input', updateHeaderPreview);
+    hdForm.addEventListener('change', updateHeaderPreview);
+    hdForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      saveBranding(readHeaderForm(), document.getElementById('hdMessage'), document.getElementById('btnSaveHeader'));
+    });
+    document.getElementById('btnResetHeader').addEventListener('click', function () {
+      var d = DEFAULT_BRANDING;
+      saveBranding({
+        brandTitle: d.brandTitle, brandSub: d.brandSub, logoUrl: d.logoUrl,
+        headerTitle: d.headerTitle, headerSubtitle: d.headerSubtitle,
+        showAdminGreeting: d.showAdminGreeting, showGlobalSearch: d.showGlobalSearch,
+      }, document.getElementById('hdMessage'), document.getElementById('btnSaveHeader')).then(populateHeaderFormKeepMsg);
+    });
+
+    var ftForm = document.getElementById('footerSettingsForm');
+    ftForm.addEventListener('input', updateFooterPreview);
+    ftForm.addEventListener('change', updateFooterPreview);
+    ftForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      saveBranding(readFooterForm(), document.getElementById('ftMessage'), document.getElementById('btnSaveFooter'));
+    });
+    document.getElementById('btnResetFooter').addEventListener('click', function () {
+      var d = DEFAULT_BRANDING;
+      saveBranding({
+        footerLeft: d.footerLeft, footerRight: d.footerRight,
+        footerLinkLabel: d.footerLinkLabel, footerLinkUrl: d.footerLinkUrl, showFooter: d.showFooter,
+      }, document.getElementById('ftMessage'), document.getElementById('btnSaveFooter')).then(populateFooterFormKeepMsg);
+    });
+
+    function populateHeaderFormKeepMsg() {
+      var m = document.getElementById('hdMessage');
+      var keep = m.className; var txt = m.textContent;
+      populateHeaderForm();
+      m.className = keep; m.textContent = txt;
+    }
+    function populateFooterFormKeepMsg() {
+      var m = document.getElementById('ftMessage');
+      var keep = m.className; var txt = m.textContent;
+      populateFooterForm();
+      m.className = keep; m.textContent = txt;
+    }
 
     document.getElementById('addUserForm').addEventListener('submit', function (e) {
       e.preventDefault();

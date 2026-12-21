@@ -79,12 +79,13 @@
     <!-- Brand Logo -->
     <div class="h-16 px-4 flex items-center justify-between border-b border-[#152E50] shrink-0">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#16C2B9] to-[#0D8593] flex items-center justify-center shadow-md shrink-0">
-          <i data-lucide="scale" class="w-5 h-5 text-white"></i>
+        <div id="sidebarLogoWrap" class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#16C2B9] to-[#0D8593] flex items-center justify-center shadow-md shrink-0 overflow-hidden">
+          <i id="sidebarLogoIcon" data-lucide="scale" class="w-5 h-5 text-white"></i>
+          <img id="sidebarLogoImg" alt="Logo" class="hidden w-full h-full object-cover" />
         </div>
         <div class="min-w-0 leading-tight">
-          <p class="text-[15px] font-extrabold tracking-tight text-white truncate">PTUN.PLG</p>
-          <p class="text-[10.5px] font-medium text-[#7FA0C4] truncate">Kertas Kerja Perkara</p>
+          <p id="sidebarBrandTitle" class="text-[15px] font-extrabold tracking-tight text-white truncate">PTUN.PLG</p>
+          <p id="sidebarBrandSub" class="text-[10.5px] font-medium text-[#7FA0C4] truncate">Kertas Kerja Perkara</p>
         </div>
       </div>
       <button id="btnCloseSidebar" type="button" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer" aria-label="Tutup menu">
@@ -234,7 +235,7 @@
           <i data-lucide="menu" class="w-5 h-5"></i>
         </button>
 
-        <div class="relative flex-1 min-w-0">
+        <div id="globalSearchWrap" class="relative flex-1 min-w-0">
           <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
           <input
             type="text"
@@ -815,8 +816,14 @@
     </main>
 
     <!-- FOOTER RINGKAS -->
-    <footer class="px-6 py-4 text-[11px] text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-[#E6ECF2] bg-white/60 mt-4">
-      <span>&copy; 2026 Pengadilan Tata Usaha Negara Palembang (PTUN.PLG) — Sistem Monitoring Kertas Kerja Perkara</span>
+    <footer id="appFooter" class="px-6 py-4 text-[11px] text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-[#E6ECF2] bg-white/60 mt-4">
+      <div class="flex items-center gap-2 flex-wrap justify-center sm:justify-start">
+        <span id="footerLeftText">&copy; 2026 Pengadilan Tata Usaha Negara Palembang (PTUN.PLG) — Sistem Monitoring Kertas Kerja Perkara</span>
+        <a id="footerLinkAnchor" href="#" target="_blank" rel="noopener" class="hidden inline-flex items-center gap-1 font-semibold text-[#0FA4A4] hover:underline">
+          <span id="footerLinkText"></span>
+          <i data-lucide="external-link" class="w-3 h-3"></i>
+        </a>
+      </div>
       <span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span>
     </footer>
   </div>
@@ -1070,11 +1077,31 @@
         </button>
       </div>
 
-      <div class="flex items-center gap-1 px-6 pt-3 pb-2 border-b border-[#E6ECF2] overflow-x-auto shrink-0">
-        <button type="button" data-atab="koneksi" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-[#0B1F3A] text-white">Koneksi &amp; Cache</button>
-        <button type="button" data-atab="sandi" class="admin-tab admin-only-tab hidden px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">Ganti Sandi</button>
-        <button type="button" data-atab="users" class="admin-tab admin-only-tab hidden px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">Kelola Admin</button>
-        <button type="button" data-atab="audit" class="admin-tab admin-only-tab hidden px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">Log Aktivitas</button>
+      <div class="flex items-center gap-1.5 px-6 pt-3 pb-2.5 border-b border-[#E6ECF2] overflow-x-auto shrink-0">
+        <button type="button" data-atab="koneksi" class="admin-tab inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-[#0B1F3A] text-white">
+          <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
+          <span>Koneksi &amp; Cache</span>
+        </button>
+        <button type="button" data-atab="header" class="admin-tab admin-only-tab hidden inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">
+          <i data-lucide="panel-top" class="w-3.5 h-3.5"></i>
+          <span>Header</span>
+        </button>
+        <button type="button" data-atab="footer" class="admin-tab admin-only-tab hidden inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">
+          <i data-lucide="panel-bottom" class="w-3.5 h-3.5"></i>
+          <span>Footer</span>
+        </button>
+        <button type="button" data-atab="sandi" class="admin-tab admin-only-tab hidden inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">
+          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+          <span>Ganti Sandi</span>
+        </button>
+        <button type="button" data-atab="users" class="admin-tab admin-only-tab hidden inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">
+          <i data-lucide="users" class="w-3.5 h-3.5"></i>
+          <span>Kelola Admin</span>
+        </button>
+        <button type="button" data-atab="audit" class="admin-tab admin-only-tab hidden inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">
+          <i data-lucide="history" class="w-3.5 h-3.5"></i>
+          <span>Log Aktivitas</span>
+        </button>
       </div>
 
       <div class="p-6 overflow-y-auto flex-1 space-y-4">
@@ -1115,24 +1142,236 @@
           </div>
         </div>
 
-        <form id="changePasswordForm" class="admin-tab-pane hidden space-y-4">
-          <div id="cpMessage" class="hidden p-3 rounded-xl text-xs font-medium"></div>
-          <div>
-            <label for="cpOld" class="block text-xs font-semibold text-slate-700 mb-1">Kata Sandi Lama</label>
-            <input id="cpOld" type="password" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        <!-- TAB HEADER -->
+        <div id="atab-header" class="admin-tab-pane hidden space-y-4">
+          <!-- Live Mini Preview Header -->
+          <div class="rounded-2xl border border-[#E6ECF2] overflow-hidden shadow-xs">
+            <div class="bg-[#0B1F3A] px-4 py-2.5 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-[#16C2B9] to-[#0D8593] flex items-center justify-center shrink-0 overflow-hidden">
+                  <i id="prevLogoIcon" data-lucide="scale" class="w-3.5 h-3.5 text-white"></i>
+                  <img id="prevLogoImg" alt="Logo Pratinjau" class="hidden w-full h-full object-cover" />
+                </div>
+                <div class="min-w-0 leading-tight">
+                  <p id="prevBrandTitle" class="text-xs font-extrabold text-white truncate">PTUN.PLG</p>
+                  <p id="prevBrandSub" class="text-[10px] text-[#7FA0C4] truncate">Kertas Kerja Perkara</p>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-teal-200 shrink-0">Pratinjau Live</span>
+            </div>
+            <div class="bg-[#F4F7FA] px-4 py-3 border-t border-[#152E50]/10">
+              <p id="prevHeaderTitle" class="text-sm font-extrabold text-[#10203A] truncate">Dashboard Kertas Kerja Perkara</p>
+              <p id="prevHeaderSub" class="text-[11px] text-slate-500 truncate mt-0.5">Ringkasan eksekutif perkara Banding, Kasasi, PK &amp; Eksekusi — PTUN Palembang.</p>
+            </div>
           </div>
-          <div>
-            <label for="cpNew" class="block text-xs font-semibold text-slate-700 mb-1">Kata Sandi Baru (min. 8 karakter)</label>
-            <input id="cpNew" type="password" required minlength="8" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+
+          <form id="headerSettingsForm" class="space-y-3.5">
+            <div id="hdMessage" class="hidden p-3 rounded-xl text-xs font-medium"></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="hdBrandTitle" class="block text-[11px] font-bold text-slate-700 mb-1">Nama Brand Sidebar</label>
+                <input id="hdBrandTitle" type="text" maxlength="40" required placeholder="PTUN.PLG" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+              </div>
+              <div>
+                <label for="hdBrandSub" class="block text-[11px] font-bold text-slate-700 mb-1">Subjudul Brand Sidebar</label>
+                <input id="hdBrandSub" type="text" maxlength="60" placeholder="Kertas Kerja Perkara" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+              </div>
+            </div>
+
+            <div>
+              <label for="hdLogoUrl" class="block text-[11px] font-bold text-slate-700 mb-1">URL Gambar Logo Kustom (Opsional)</label>
+              <input id="hdLogoUrl" type="url" placeholder="https://.../logo-ptun.png (kosongkan untuk ikon timbangan bawaan)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            </div>
+
+            <div>
+              <label for="hdHeaderTitle" class="block text-[11px] font-bold text-slate-700 mb-1">Judul Utama Header Dashboard</label>
+              <input id="hdHeaderTitle" type="text" maxlength="100" required placeholder="Dashboard Kertas Kerja Perkara" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            </div>
+
+            <div>
+              <label for="hdHeaderSubtitle" class="block text-[11px] font-bold text-slate-700 mb-1">Subjudul / Deskripsi Instansi di Header</label>
+              <input id="hdHeaderSubtitle" type="text" maxlength="180" placeholder="Ringkasan eksekutif perkara..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <label class="flex items-center gap-2.5 p-3 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] text-xs text-slate-700 cursor-pointer">
+                <input id="hdShowGreeting" type="checkbox" class="w-4 h-4 accent-[#0FA4A4] rounded" />
+                <span class="font-medium">Sapaan otomatis saat Admin login</span>
+              </label>
+              <label class="flex items-center gap-2.5 p-3 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] text-xs text-slate-700 cursor-pointer">
+                <input id="hdShowSearch" type="checkbox" class="w-4 h-4 accent-[#0FA4A4] rounded" />
+                <span class="font-medium">Tampilkan Pencarian Global (Ctrl K)</span>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
+              <button id="btnResetHeader" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Reset Default</span>
+              </button>
+              <button id="btnSaveHeader" type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white shadow-xs cursor-pointer">
+                <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                <span>Simpan Pengaturan Header</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- TAB FOOTER -->
+        <div id="atab-footer" class="admin-tab-pane hidden space-y-4">
+          <!-- Live Mini Preview Footer -->
+          <div class="rounded-2xl border border-[#E6ECF2] overflow-hidden shadow-xs">
+            <div class="bg-[#F8FAFC] px-4 py-2 border-b border-[#E6ECF2] flex items-center justify-between">
+              <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Pratinjau Live Footer</span>
+              <span id="prevFooterVisBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">Tampil</span>
+            </div>
+            <div id="prevFooterBar" class="bg-white px-4 py-3 text-[11px] text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span id="prevFooterLeft">&copy; 2026 Pengadilan Tata Usaha Negara Palembang (PTUN.PLG)</span>
+                <span id="prevFooterLink" class="hidden font-semibold text-[#0FA4A4] underline"></span>
+              </div>
+              <span id="prevFooterRight" class="text-slate-400">Google Sheets Database &bull; GAS REST API v2.0</span>
+            </div>
           </div>
-          <div>
-            <label for="cpConfirm" class="block text-xs font-semibold text-slate-700 mb-1">Ulangi Kata Sandi Baru</label>
-            <input id="cpConfirm" type="password" required minlength="8" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+
+          <form id="footerSettingsForm" class="space-y-3.5">
+            <div id="ftMessage" class="hidden p-3 rounded-xl text-xs font-medium"></div>
+            <div>
+              <label for="ftLeft" class="block text-[11px] font-bold text-slate-700 mb-1">Teks Kiri Footer (Hak Cipta / Nama Instansi)</label>
+              <input id="ftLeft" type="text" maxlength="200" placeholder="© 2026 Pengadilan Tata Usaha Negara Palembang..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            </div>
+
+            <div>
+              <label for="ftRight" class="block text-[11px] font-bold text-slate-700 mb-1">Teks Kanan Footer (Keterangan / Versi)</label>
+              <input id="ftRight" type="text" maxlength="140" placeholder="Kosongkan untuk menampilkan status sinkronisasi otomatis" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="ftLinkLabel" class="block text-[11px] font-bold text-slate-700 mb-1">Label Tautan Footer (Opsional)</label>
+                <input id="ftLinkLabel" type="text" maxlength="50" placeholder="Contoh: Website PTUN Palembang" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+              </div>
+              <div>
+                <label for="ftLinkUrl" class="block text-[11px] font-bold text-slate-700 mb-1">URL Tautan Footer (Opsional)</label>
+                <input id="ftLinkUrl" type="url" placeholder="https://ptun-palembang.go.id" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+              </div>
+            </div>
+
+            <label class="flex items-center gap-2.5 p-3 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] text-xs text-slate-700 cursor-pointer">
+              <input id="ftShowFooter" type="checkbox" class="w-4 h-4 accent-[#0FA4A4] rounded" />
+              <span class="font-medium">Tampilkan bar Footer di bagian bawah aplikasi</span>
+            </label>
+
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
+              <button id="btnResetFooter" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Reset Default</span>
+              </button>
+              <button id="btnSaveFooter" type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white shadow-xs cursor-pointer">
+                <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                <span>Simpan Pengaturan Footer</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- TAB GANTI SANDI (REDESIGN MENARIK + STRENGTH METER + EYE TOGGLE + GENERATOR) -->
+        <div id="atab-sandi" class="admin-tab-pane hidden space-y-4">
+          <!-- Kartu Keamanan Akun -->
+          <div class="rounded-2xl p-4 bg-gradient-to-r from-[#0B1F3A] to-[#13385C] text-white flex items-center justify-between gap-3 shadow-sm">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-[#0FA4A4]/25 border border-[#0FA4A4]/40 flex items-center justify-center shrink-0">
+                <i data-lucide="shield-check" class="w-5 h-5 text-[#2DD4BF]"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <p class="text-xs font-bold text-white">Keamanan Akun Admin</p>
+                  <span id="cpAccountBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0FA4A4]/30 text-teal-100 border border-teal-300/30">@admin</span>
+                </div>
+                <p class="text-[11px] text-slate-300 mt-0.5">Sandi disimpan terenkripsi (HMAC-SHA256 + Salt) di Script Properties. Sesi lama otomatis dicabut setelah diganti.</p>
+              </div>
+            </div>
           </div>
-          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
-            Simpan Kata Sandi Baru
-          </button>
-        </form>
+
+          <form id="changePasswordForm" class="space-y-4">
+            <div id="cpMessage" class="hidden p-3 rounded-xl text-xs font-medium"></div>
+
+            <!-- Sandi Lama -->
+            <div>
+              <label for="cpOld" class="block text-xs font-bold text-[#10203A] mb-1.5">Kata Sandi Saat Ini</label>
+              <div class="relative">
+                <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="cpOld" type="password" autocomplete="current-password" required placeholder="Masukkan kata sandi lama" class="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+                <button type="button" data-toggle-pw="cpOld" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer" title="Tampilkan/sembunyikan sandi">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Sandi Baru + Generator -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <label for="cpNew" class="block text-xs font-bold text-[#10203A]">Kata Sandi Baru</label>
+                <div class="flex items-center gap-1.5">
+                  <button id="btnCopyNewPass" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer">
+                    <i data-lucide="copy" class="w-3 h-3"></i>
+                    <span>Salin</span>
+                  </button>
+                  <button id="btnGenStrongPass" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#EDFBFB] hover:bg-[#D2F4F3] text-[#0B6F78] border border-[#CBEFEE] cursor-pointer">
+                    <i data-lucide="sparkles" class="w-3 h-3"></i>
+                    <span>Buat Sandi Kuat</span>
+                  </button>
+                </div>
+              </div>
+              <div class="relative">
+                <i data-lucide="key-round" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="cpNew" type="password" autocomplete="new-password" required minlength="8" placeholder="Minimal 8 karakter (kombinasi huruf &amp; angka)" class="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+                <button type="button" data-toggle-pw="cpNew" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer" title="Tampilkan/sembunyikan sandi">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+
+              <!-- 4-Segment Strength Bar -->
+              <div class="space-y-1.5 pt-0.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-500 font-medium">Kekuatan Kata Sandi</span>
+                  <span id="pwStrengthLabel" class="font-bold text-slate-400">Belum diisi</span>
+                </div>
+                <div id="pwStrengthBars" class="grid grid-cols-4 gap-1.5 h-1.5">
+                  <span class="rounded-full bg-slate-200 transition-colors duration-300"></span>
+                  <span class="rounded-full bg-slate-200 transition-colors duration-300"></span>
+                  <span class="rounded-full bg-slate-200 transition-colors duration-300"></span>
+                  <span class="rounded-full bg-slate-200 transition-colors duration-300"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Konfirmasi Sandi Baru -->
+            <div>
+              <label for="cpConfirm" class="block text-xs font-bold text-[#10203A] mb-1.5">Konfirmasi Kata Sandi Baru</label>
+              <div class="relative">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="cpConfirm" type="password" autocomplete="new-password" required minlength="8" placeholder="Ketik ulang kata sandi baru" class="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+                <button type="button" data-toggle-pw="cpConfirm" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer" title="Tampilkan/sembunyikan sandi">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Checklist Kriteria Sandi -->
+            <div class="grid grid-cols-2 gap-2 p-3 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] text-[11px]">
+              <div id="pwRuleLen" class="flex items-center gap-1.5 text-slate-400 font-medium"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Min. 8 karakter</div>
+              <div id="pwRuleCase" class="flex items-center gap-1.5 text-slate-400 font-medium"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Huruf besar &amp; kecil</div>
+              <div id="pwRuleNum" class="flex items-center gap-1.5 text-slate-400 font-medium"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Mengandung angka</div>
+              <div id="pwRuleMatch" class="flex items-center gap-1.5 text-slate-400 font-medium"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Konfirmasi cocok</div>
+            </div>
+
+            <button id="btnSubmitChangePass" type="submit" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-[#0FA4A4] to-[#0D8593] hover:brightness-105 text-white shadow-sm transition-all cursor-pointer">
+              <i data-lucide="shield-check" class="w-4 h-4"></i>
+              <span>Perbarui Kata Sandi</span>
+            </button>
+          </form>
+        </div>
 
         <div id="atab-users" class="admin-tab-pane hidden space-y-4">
           <form id="addUserForm" class="p-4 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] space-y-3">
