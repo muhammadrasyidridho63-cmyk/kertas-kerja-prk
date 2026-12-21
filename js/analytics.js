@@ -1,11 +1,12 @@
 /**
  * analytics.js
- * Perhitungan KPI, tren bulanan, keterkaitan lintas tahapan,
- * monitoring menunggu berkas kembali, dan mesin Audit QC 100% dinamis.
+ * Perhitungan KPI, tren bulanan, durasi rata-rata, keterkaitan lintas tahapan,
+ * monitoring menunggu berkas kembali, aktivitas terbaru, dan mesin Audit QC 100% dinamis.
  */
 
 (function () {
   var STAGES = ['Banding', 'Kasasi', 'PK', 'Eksekusi'];
+  var MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
   function isValidDateStr(str) {
     if (!str || typeof str !== 'string') return false;
@@ -38,11 +39,10 @@
   }
 
   function formatDateID(str) {
-    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
     var iso = parseAnyDateIso(str);
     if (!iso) return (str && String(str).trim() && String(str).trim() !== '-') ? String(str).trim() : '-';
     var d = new Date(iso + 'T00:00:00');
-    return String(d.getDate()).padStart(2, '0') + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+    return String(d.getDate()).padStart(2, '0') + ' ' + MONTHS_SHORT[d.getMonth()] + ' ' + d.getFullYear();
   }
 
   function detectQcFindings(cases) {
@@ -156,7 +156,10 @@
     var selesai = cases.filter(function (c) { return c.status === 'Putus / Selesai'; }).length;
     var proses = total - selesai;
 
+    var allDurKirim = [];
+    var allDurPutus = [];
     var byStage = {};
+
     STAGES.forEach(function (st) {
       var items = cases.filter(function (c) { return c.stage === st; });
       var stTotal = items.length;
@@ -165,6 +168,9 @@
 
       var durKirimList = items.map(function (c) { return diffDays(c.daftar, c.kirim); }).filter(function (v) { return v !== null; });
       var durPutusList = items.map(function (c) { return diffDays(c.daftar, c.putus); }).filter(function (v) { return v !== null; });
+
+      allDurKirim = allDurKirim.concat(durKirimList);
+      allDurPutus = allDurPutus.concat(durPutusList);
 
       var avgKirim = durKirimList.length ? durKirimList.reduce(function (a, b) { return a + b; }, 0) / durKirimList.length : 0;
       var avgPutus = durPutusList.length ? durPutusList.reduce(function (a, b) { return a + b; }, 0) / durPutusList.length : 0;
@@ -184,8 +190,12 @@
         avgKirim: avgKirim,
         avgPutus: avgPutus,
         extraNote: extraNote,
+        items: items,
       };
     });
+
+    var overallAvgKirim = allDurKirim.length ? allDurKirim.reduce(function (a, b) { return a + b; }, 0) / allDurKirim.length : 0;
+    var overallAvgPutus = allDurPutus.length ? allDurPutus.reduce(function (a, b) { return a + b; }, 0) / allDurPutus.length : 0;
 
     // Kumpulkan daftar tahun unik
     var yearsSet = {};
@@ -202,14 +212,27 @@
       PK: Array(12).fill(0),
       Eksekusi: Array(12).fill(0),
     };
+    var monthlyTotal = Array(12).fill(0);
     cases.forEach(function (c) {
       if (isValidDateStr(c.daftar)) {
         var d = new Date(c.daftar + 'T00:00:00');
         if (d.getFullYear() === Number(targetYear) && monthly[c.stage]) {
-          monthly[c.stage][d.getMonth()] += 1;
+          var mIdx = d.getMonth();
+          monthly[c.stage][mIdx] += 1;
+          monthlyTotal[mIdx] += 1;
         }
       }
     });
+
+    var peakIdx = 0;
+    for (var mi = 1; mi < 12; mi++) {
+      if (monthlyTotal[mi] > monthlyTotal[peakIdx]) peakIdx = mi;
+    }
+    var peakMonth = {
+      monthIndex: peakIdx,
+      label: MONTHS_SHORT[peakIdx] + ' ' + targetYear,
+      count: monthlyTotal[peakIdx],
+    };
 
     // Keterkaitan lintas tahapan dinamis
     var stageByNo = {};
@@ -235,7 +258,7 @@
       else if (hasB && hasP) parallelLinks.push({ noPerkara: noPerkara, stages: ['Banding', 'PK'] });
     });
 
-    // Monitoring perkara putus yang menunggu berkas kembali (prioritas Kasasi, juga tahap lain jika ada)
+    // Monitoring perkara putus yang menunggu berkas kembali
     var waitingReturn = cases.filter(function (c) {
       if (c.stage === 'Eksekusi') return false;
       if (!isValidDateStr(c.putus)) return false;
@@ -248,14 +271,64 @@
 
     var qcFindings = detectQcFindings(cases);
 
+    // 5 aktivitas/perkara paling mutakhir berdasarkan tanggal terbaru (putus / kirim / daftar)
+    var recentActivities = cases.map(function (c) {
+      var latestDate = isValidDateStr(c.putus) ? c.putus : (isValidDateStr(c.kirim) ? c.kirim : (isValidDateStr(c.daftar) ? c.daftar : ''));
+      var eventLabel = isValidDateStr(c.putus)
+        ? ('Putusan ' + c.stage)
+        : isValidDateStr(c.kirim)
+        ? (c.stage === 'Eksekusi' ? 'Penetapan Eksekusi' : 'Berkas Dikirim (' + c.stage + ')')
+        : ('Daftar ' + c.stage);
+      return {
+        caseId: c.id,
+        stage: c.stage,
+        noPerkara: c.noPerkara,
+        pemohon: c.pemohon,
+        eventLabel: eventLabel,
+        date: latestDate,
+        status: c.status,
+      };
+    }).filter(function (a) { return !!a.date; }).sort(function (a, b) {
+      return b.date.localeCompare(a.date);
+    }).slice(0, 5);
+
+    // Gabungan item tindak lanjut (QC + Menunggu Berkas Kembali)
+    var actionItems = [];
+    qcFindings.forEach(function (q, idx) {
+      actionItems.push({
+        kind: 'QC',
+        tag: 'QC #' + (idx + 1),
+        caseId: q.caseId,
+        stage: q.stage,
+        noPerkara: q.noPerkara,
+        subtitle: q.title,
+        detail: q.message,
+      });
+    });
+    waitingReturn.forEach(function (w) {
+      actionItems.push({
+        kind: 'WAIT',
+        tag: 'BERKAS',
+        caseId: w.id,
+        stage: w.stage,
+        noPerkara: w.noPerkara,
+        subtitle: 'Putus ' + formatDateID(w.putus) + ' — tunggu berkas',
+        detail: w.tahap,
+      });
+    });
+
     return {
       total: total,
       selesai: selesai,
       proses: proses,
       pctSelesai: total ? (selesai / total) * 100 : 0,
       pctProses: total ? (proses / total) * 100 : 0,
+      overallAvgKirim: overallAvgKirim,
+      overallAvgPutus: overallAvgPutus,
       byStage: byStage,
       monthly: monthly,
+      monthlyTotal: monthlyTotal,
+      peakMonth: peakMonth,
       trendYear: Number(targetYear),
       availableYears: availableYears,
       bandingToKasasiCount: bandingToKasasiNums.length,
@@ -264,6 +337,8 @@
       waitingReturn: waitingReturn,
       waitingKasasi: waitingReturn.filter(function (c) { return c.stage === 'Kasasi'; }),
       qcFindings: qcFindings,
+      recentActivities: recentActivities,
+      actionItems: actionItems,
     };
   }
 

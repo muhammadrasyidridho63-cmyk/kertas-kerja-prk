@@ -1,9 +1,33 @@
-/* style.css — Dashboard Kertas Kerja Perkara PTUN Palembang */
+/* style.css — Dashboard Kertas Kerja Perkara PTUN Palembang (Modern SaaS Sidebar Edition) */
+
+:root {
+  --sidebar-bg: #0B1F3A;
+  --sidebar-border: #152E50;
+  --sidebar-active: #0F7680;
+  --sidebar-text: #9AB0CC;
+  --canvas-bg: #F4F7FA;
+  --surface: #FFFFFF;
+  --line: #E6ECF2;
+  --ink: #10203A;
+  --muted: #64748B;
+  --teal: #0FA4A4;
+  --teal-dark: #0D8593;
+  --blue: #2E7CF6;
+  --navy: #0D2B52;
+  --coral: #F05A4A;
+  --emerald: #10B981;
+  --amber: #F59E0B;
+}
 
 body {
-  background-color: #F8FAFC;
+  background-color: var(--canvas-bg);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  color: #0F172A;
+  color: var(--ink);
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom Scrollbar */
@@ -12,7 +36,7 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #F1F5F9;
+  background: #EFF3F8;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb {
@@ -23,37 +47,161 @@ body {
   background: #94A3B8;
 }
 
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 176, 204, 0.25);
+}
+
 .table-scroll-wrapper {
   scrollbar-width: thin;
-  scrollbar-color: #CBD5E1 #F1F5F9;
+  scrollbar-color: #CBD5E1 #EFF3F8;
   -webkit-overflow-scrolling: touch;
 }
 
-/* Animasi halus untuk modal & toast */
+/* Sidebar Navigation */
+.app-sidebar {
+  background-color: var(--sidebar-bg);
+  width: 244px;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sidebar-text);
+  transition: background-color 0.16s ease, color 0.16s ease;
+  cursor: pointer;
+  text-align: left;
+}
+.nav-item:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #FFFFFF;
+}
+.nav-item.active {
+  background: linear-gradient(90deg, #0E8A8E 0%, #0D6E7A 100%);
+  color: #FFFFFF;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(15, 164, 164, 0.24);
+}
+.nav-item .nav-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #CBD5E1;
+  font-variant-numeric: tabular-nums;
+}
+.nav-item.active .nav-badge {
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.quick-action-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #8CA3C0;
+  transition: background-color 0.16s ease, color 0.16s ease;
+  cursor: pointer;
+  text-align: left;
+}
+.quick-action-item:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #FFFFFF;
+}
+
+.sidebar-promo-card {
+  background: linear-gradient(145deg, #13B3AC 0%, #0D8593 100%);
+  box-shadow: 0 8px 20px rgba(13, 133, 147, 0.28);
+}
+
+/* Dashboard Cards */
+.crm-card {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(11, 31, 58, 0.035);
+}
+
+/* 5-Stage Interlocking Chevron Pipeline Headers */
+.pipeline-chevron {
+  position: relative;
+  padding: 9px 14px 9px 18px;
+  color: #FFFFFF;
+  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 0 100%, 11px 50%);
+  transition: filter 0.16s ease, transform 0.16s ease;
+}
+.pipeline-chevron:hover {
+  filter: brightness(1.06);
+}
+.pipeline-chevron.first {
+  padding-left: 11px;
+  border-radius: 10px 0 0 10px;
+  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 0 100%);
+}
+.pipeline-chevron.last {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 11px 50%);
+}
+
+/* Horizontal Activity Timeline Connector */
+.h-timeline-track {
+  position: relative;
+}
+.h-timeline-track::before {
+  content: '';
+  position: absolute;
+  top: 22px;
+  left: 44px;
+  right: 44px;
+  height: 2px;
+  background-color: #E2E8F0;
+  z-index: 0;
+}
+@media (max-width: 639px) {
+  .h-timeline-track::before {
+    display: none;
+  }
+}
+
+/* Animasi halus untuk modal */
 @keyframes modalFadeIn {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(8px) scale(0.985);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
-
 .animate-modal-in {
   animation: modalFadeIn 0.18s ease-out forwards;
 }
 
-/* Bilah progres tipis di puncak layar saat memuat jaringan */
+/* Bilah progres tipis di puncak layar */
 #topProgressBar {
   position: fixed;
   top: 0;
   left: 0;
   height: 3px;
   width: 0;
-  background: linear-gradient(90deg, #10B981, #3B82F6);
-  z-index: 60;
+  background: linear-gradient(90deg, #0FA4A4, #2E7CF6);
+  z-index: 80;
   transition: width 0.25s ease, opacity 0.2s ease;
   opacity: 0;
   pointer-events: none;
@@ -69,8 +217,15 @@ body {
 
 /* Print Styling */
 @media print {
-  .no-print {
+  .no-print,
+  #appSidebar,
+  #mobileSidebarBackdrop,
+  #topUtilityBar {
     display: none !important;
+  }
+  #appMainShell {
+    margin-left: 0 !important;
+    padding-left: 0 !important;
   }
   body {
     background-color: #FFFFFF !important;
@@ -78,8 +233,8 @@ body {
   .print-break-inside {
     break-inside: avoid;
   }
-  .shadow-sm, .shadow-md, .shadow-lg, .shadow-2xl {
+  .crm-card, .shadow-sm, .shadow-md, .shadow-lg, .shadow-2xl {
     box-shadow: none !important;
-    border: 1px solid #E2E8F0 !important;
+    border: 1px solid #DDE4EC !important;
   }
 }

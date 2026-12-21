@@ -21,9 +21,22 @@
           },
           colors: {
             navy: {
-              900: '#0F172A',
-              800: '#1E293B',
-              700: '#334155',
+              950: '#08172C',
+              900: '#0B1F3A',
+              800: '#132B4C',
+              700: '#1E3A5F',
+            },
+            tealbrand: {
+              50: '#EDFBFB',
+              100: '#D2F4F3',
+              500: '#0FA4A4',
+              600: '#0D8A91',
+              700: '#0B6F78',
+            },
+            coral: {
+              50: '#FFF1F0',
+              500: '#F05A4A',
+              600: '#DC4738',
             },
           },
         },
@@ -40,533 +53,830 @@
   <!-- SheetJS (xlsx) dengan fallback dinamis di excel-parser.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=3.0.0" />
 </head>
-<body class="min-h-screen flex flex-col antialiased">
+<body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
   <div id="topProgressBar" class="no-print"></div>
 
-  <!-- Toast Container -->
-  <div id="toastContainer" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 max-w-sm no-print"></div>
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-[75] flex flex-col gap-2 max-w-sm no-print"></div>
 
-  <!-- HEADER -->
-  <header class="bg-navy-900 text-white border-b border-slate-800 sticky top-0 z-30 shadow-md">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
-        <div class="flex items-start sm:items-center gap-3.5">
-          <div class="p-2.5 bg-emerald-600/20 border border-emerald-500/30 rounded-xl shrink-0">
-            <i data-lucide="scale" class="w-6 h-6 text-emerald-400"></i>
+  <!-- Input File Excel Tersembunyi (Dipicu dari Sidebar & Top Bar) -->
+  <input type="file" id="excelUpload" accept=".xlsx,.xls" class="hidden" />
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="mobileSidebarBackdrop" class="fixed inset-0 bg-navy-950/60 backdrop-blur-[2px] z-40 hidden lg:hidden no-print"></div>
+
+  <!-- =================================================================== -->
+  <!-- SIDEBAR KIRI (DARK NAVY #0B1F3A)                                    -->
+  <!-- =================================================================== -->
+  <aside
+    id="appSidebar"
+    class="app-sidebar fixed inset-y-0 left-0 z-50 flex flex-col text-white border-r border-[#152E50] -translate-x-full lg:translate-x-0 no-print"
+    aria-label="Navigasi Utama"
+  >
+    <!-- Brand Logo -->
+    <div class="h-16 px-4 flex items-center justify-between border-b border-[#152E50] shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#16C2B9] to-[#0D8593] flex items-center justify-center shadow-md shrink-0">
+          <i data-lucide="scale" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="min-w-0 leading-tight">
+          <p class="text-[15px] font-extrabold tracking-tight text-white truncate">PTUN.PLG</p>
+          <p class="text-[10.5px] font-medium text-[#7FA0C4] truncate">Kertas Kerja Perkara</p>
+        </div>
+      </div>
+      <button id="btnCloseSidebar" type="button" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer" aria-label="Tutup menu">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <!-- Scrollable Menu Body -->
+    <div class="flex-1 overflow-y-auto sidebar-scroll px-3 py-4 space-y-5">
+      <!-- Navigasi Utama -->
+      <nav class="space-y-1">
+        <button type="button" data-nav-view="dashboard" class="nav-item active">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="layout-grid" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Dashboard</span>
+          </span>
+        </button>
+
+        <button type="button" data-nav-view="cases" data-nav-stage="Banding" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Banding</span>
+          </span>
+          <span id="navBadgeBanding" class="nav-badge">0</span>
+        </button>
+
+        <button type="button" data-nav-view="cases" data-nav-stage="Kasasi" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="landmark" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Kasasi</span>
+          </span>
+          <span id="navBadgeKasasi" class="nav-badge">0</span>
+        </button>
+
+        <button type="button" data-nav-view="cases" data-nav-stage="PK" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="file-search" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Peninjauan Kembali</span>
+          </span>
+          <span id="navBadgePK" class="nav-badge">0</span>
+        </button>
+
+        <button type="button" data-nav-view="cases" data-nav-stage="Eksekusi" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="gavel" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Eksekusi</span>
+          </span>
+          <span id="navBadgeEksekusi" class="nav-badge">0</span>
+        </button>
+
+        <button type="button" data-nav-view="cases" data-nav-stage="ALL" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="table-2" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Semua Perkara</span>
+          </span>
+          <span id="navBadgeAll" class="nav-badge">0</span>
+        </button>
+
+        <button type="button" data-nav-view="qc" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="shield-alert" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Audit &amp; QC</span>
+          </span>
+          <span id="navBadgeQc" class="nav-badge">0</span>
+        </button>
+
+        <button type="button" data-nav-view="audit" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="history" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Log Aktivitas</span>
+          </span>
+        </button>
+
+        <button type="button" id="btnNavSettings" class="nav-item">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="settings" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Pengaturan</span>
+          </span>
+        </button>
+      </nav>
+
+      <!-- Quick Actions (Persis Referensi) -->
+      <div class="pt-4 border-t border-[#152E50]">
+        <div class="px-3 mb-2 flex items-center justify-between">
+          <span class="text-[11px] font-semibold tracking-wide text-[#6E89AA]">Aksi Cepat</span>
+          <button id="qaPlusIcon" type="button" class="text-[#7FA0C4] hover:text-white cursor-pointer" title="Tambah Perkara">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div class="space-y-0.5">
+          <button id="qaAddCase" type="button" class="quick-action-item">
+            <i data-lucide="file-plus-2" class="w-4 h-4 shrink-0"></i>
+            <span>Tambah Perkara</span>
+          </button>
+          <label for="excelUpload" class="quick-action-item">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4 shrink-0"></i>
+            <span>Import Excel (.xlsx)</span>
+          </label>
+          <button id="qaRefresh" type="button" class="quick-action-item">
+            <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
+            <span>Segarkan Data</span>
+          </button>
+          <button id="qaExportCsv" type="button" class="quick-action-item">
+            <i data-lucide="download" class="w-4 h-4 shrink-0"></i>
+            <span>Export CSV</span>
+          </button>
+          <button id="qaPrint" type="button" class="quick-action-item">
+            <i data-lucide="printer" class="w-4 h-4 shrink-0"></i>
+            <span>Cetak Laporan</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Teal Gradient Status Card (Persis Kartu Gradien Referensi) -->
+    <div class="p-3.5 shrink-0">
+      <div id="sidebarPromoCard" class="sidebar-promo-card rounded-2xl p-4 text-white">
+        <div class="flex items-center gap-1.5 mb-1">
+          <span id="sidebarPromoDot" class="w-2 h-2 rounded-full bg-amber-300"></span>
+          <p id="sidebarPromoTitle" class="text-xs font-bold tracking-tight">Hubungkan Google Sheets</p>
+        </div>
+        <p id="sidebarPromoDesc" class="text-[11px] text-white/85 leading-relaxed mb-3">
+          Sambungkan URL Web App GAS untuk simpan permanen, CRUD Admin, &amp; sinkronisasi Excel.
+        </p>
+        <button
+          id="btnSidebarPromo"
+          type="button"
+          class="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-[#0B1F3A] text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+        >
+          <span id="sidebarPromoBtnText">Atur Koneksi API</span>
+          <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- =================================================================== -->
+  <!-- MAIN WORKSPACE SHELL (KANAN)                                        -->
+  <!-- =================================================================== -->
+  <div id="appMainShell" class="lg:pl-[244px] min-h-screen flex flex-col">
+
+    <!-- TOP UTILITY BAR (PUTIH) -->
+    <header id="topUtilityBar" class="h-16 bg-white border-b border-[#E6ECF2] sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between gap-3 no-print">
+      <!-- Kiri: Hamburger + Global Search -->
+      <div class="flex items-center gap-3 flex-1 min-w-0 max-w-xl">
+        <button id="btnOpenSidebar" type="button" class="lg:hidden p-2 -ml-1 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0" aria-label="Buka navigasi">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+
+        <div class="relative flex-1 min-w-0">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input
+            type="text"
+            id="globalSearchInput"
+            placeholder="Cari nomor perkara, pemohon, nomor putusan, tahap..."
+            class="w-full pl-10 pr-14 py-2 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] text-xs sm:text-[13px] text-[#10203A] placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4] transition-all"
+          />
+          <kbd class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+            Ctrl K
+          </kbd>
+        </div>
+      </div>
+
+      <!-- Kanan: Tombol Bulat Teal +, Refresh, Lonceng QC, Import, Profil -->
+      <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <button
+          id="btnTopAddCase"
+          type="button"
+          class="w-9 h-9 rounded-full bg-[#0FA4A4] hover:bg-[#0D8A91] text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+          title="Tambah Perkara Baru"
+        >
+          <i data-lucide="plus" class="w-4 h-4"></i>
+        </button>
+
+        <button
+          id="btnRefresh"
+          type="button"
+          class="w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+          title="Segarkan Data dari Google Sheets"
+        >
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+        </button>
+
+        <button
+          id="btnBellQc"
+          type="button"
+          class="relative w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+          title="Tindak Lanjut & Temuan Audit QC"
+        >
+          <i data-lucide="bell" class="w-4 h-4"></i>
+          <span id="bellBadgeCount" class="hidden absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#F05A4A] text-white text-[10px] font-bold flex items-center justify-center leading-none">0</span>
+        </button>
+
+        <label
+          for="excelUpload"
+          class="hidden sm:flex w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 items-center justify-center transition-colors cursor-pointer"
+          title="Import File Excel (.xlsx)"
+        >
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+        </label>
+
+        <div class="h-6 w-px bg-[#E6ECF2] mx-0.5 hidden sm:block"></div>
+
+        <!-- Profil / Login Dropdown -->
+        <div class="relative">
+          <button
+            id="btnProfileMenu"
+            type="button"
+            class="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <div id="profileAvatar" class="w-8 h-8 rounded-full bg-[#0B1F3A] text-white text-xs font-bold flex items-center justify-center shrink-0">
+              PB
+            </div>
+            <div class="hidden md:block text-left leading-tight">
+              <p id="profileName" class="text-xs font-bold text-[#10203A] max-w-[130px] truncate">Mode Publik</p>
+              <p id="profileRole" class="text-[11px] text-slate-500 max-w-[130px] truncate">Login Admin</p>
+            </div>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 hidden md:block"></i>
+          </button>
+
+          <!-- Dropdown -->
+          <div id="profileDropdown" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-2xl border border-[#E6ECF2] shadow-xl py-2 z-50">
+            <div class="px-4 py-2 border-b border-slate-100">
+              <p id="ddTitle" class="text-xs font-bold text-[#10203A]">Akses Publik / Pimpinan</p>
+              <p id="ddSub" class="text-[11px] text-slate-500 mt-0.5">Masuk sebagai Admin untuk CRUD</p>
+            </div>
+            <button id="ddLogin" type="button" class="w-full px-4 py-2 text-left text-xs font-semibold text-[#0D8A91] hover:bg-[#EDFBFB] flex items-center gap-2 cursor-pointer">
+              <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+              <span>Login Admin</span>
+            </button>
+            <button id="ddAdminPanel" type="button" class="w-full px-4 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer">
+              <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+              <span>Koneksi API &amp; Pengaturan</span>
+            </button>
+            <button id="ddLogout" type="button" class="hidden w-full px-4 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span>Keluar Sesi Admin</span>
+            </button>
           </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <h1 id="headerMainTitle" class="text-base sm:text-lg font-bold tracking-tight text-white">
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTENT CONTAINER -->
+    <main class="flex-1 px-4 sm:px-6 py-5 max-w-[1520px] w-full mx-auto space-y-5">
+
+      <!-- =============================================================== -->
+      <!-- VIEW 1: DASHBOARD UTAMA (LAYOUT PERSIS REFERENSI)               -->
+      <!-- =============================================================== -->
+      <div id="view-dashboard" class="space-y-5">
+
+        <!-- Page Greeting & Filter Controls Row -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h1 id="greetingHeading" class="text-xl sm:text-[22px] font-extrabold tracking-tight text-[#10203A]">
                 Dashboard Kertas Kerja Perkara
               </h1>
-              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                PTUN.PLG
-              </span>
               <button
                 id="btnConnBadge"
                 type="button"
-                class="no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/40 hover:bg-amber-500/30 transition-colors cursor-pointer"
-                title="Klik untuk melihat atau mengatur koneksi Google Sheets"
+                class="no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer"
+                title="Klik untuk atur koneksi Google Sheets"
               >
-                <span id="connDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span id="connDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
                 <span id="connText">Mode Preview Lokal</span>
               </button>
             </div>
-            <p id="headerSubtitle" class="text-xs text-slate-300 mt-0.5 truncate">
-              Pengadilan Tata Usaha Negara Palembang (PTUN.PLG) — Banding, Kasasi, Peninjauan Kembali &amp; Eksekusi
+            <p id="greetingSub" class="text-xs sm:text-[13px] text-slate-500 mt-0.5">
+              Ringkasan eksekutif perkara Banding, Kasasi, PK &amp; Eksekusi — PTUN Palembang.
             </p>
           </div>
-        </div>
 
-        <!-- Action Buttons -->
-        <div class="flex items-center gap-2 flex-wrap no-print">
-          <button
-            id="btnRefresh"
-            type="button"
-            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors cursor-pointer"
-            title="Segarkan data dari server / Google Sheets"
-          >
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-            <span class="hidden sm:inline">Segarkan</span>
-          </button>
-
-          <label
-            for="excelUpload"
-            class="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition-colors cursor-pointer overflow-hidden select-none"
-            title="Unggah file Excel Kertas Kerja Perkara (.xlsx/.xls) untuk pratinjau atau sinkronisasi ke Google Sheets"
-          >
-            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
-            <span>Import Excel</span>
-            <input
-              type="file"
-              id="excelUpload"
-              accept=".xlsx,.xls"
-              class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-            />
-          </label>
-
-          <button
-            id="btnResetPreview"
-            type="button"
-            class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition-colors cursor-pointer"
-            title="Kembali ke data awal 64 perkara 2026"
-          >
-            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-            <span>Reset Preview</span>
-          </button>
-
-          <button
-            id="btnPrint"
-            type="button"
-            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition-colors cursor-pointer"
-          >
-            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
-            <span class="hidden sm:inline">Cetak</span>
-          </button>
-
-          <!-- Tombol Publik: Login Admin -->
-          <button
-            id="btnOpenLogin"
-            type="button"
-            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors cursor-pointer"
-          >
-            <i data-lucide="lock" class="w-3.5 h-3.5"></i>
-            <span>Login Admin</span>
-          </button>
-
-          <!-- Toolbar Admin (tampil saat sudah login) -->
-          <div id="adminToolbar" class="hidden flex items-center gap-2">
+          <!-- Pill Filters kanan (Persis Date Pill + Filters Button di Referensi) -->
+          <div class="flex items-center gap-2 flex-wrap no-print">
             <button
-              id="btnAddCaseTop"
+              id="btnResetPreview"
               type="button"
-              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors cursor-pointer"
+              class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer"
             >
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-              <span>Tambah</span>
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span>Reset Preview</span>
             </button>
-            <button
-              id="btnOpenAdminPanel"
-              type="button"
-              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-colors cursor-pointer"
-              title="Pengaturan Koneksi, Cache, Kata Sandi, Admin, dan Log Aktivitas"
-            >
-              <i data-lucide="settings" class="w-3.5 h-3.5"></i>
-              <span id="adminNameBadge">Admin</span>
-            </button>
-            <button
-              id="btnLogout"
-              type="button"
-              class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 transition-colors cursor-pointer"
-              title="Keluar dari sesi Admin"
-            >
-              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </header>
 
-  <!-- BANNER MODE PREVIEW LOKAL -->
-  <div id="previewBanner" class="bg-amber-50 border-b border-amber-200 no-print">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
-      <div class="flex items-start sm:items-center gap-2">
-        <i data-lucide="info" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0"></i>
-        <span>
-          <strong>Mode Preview Lokal:</strong> Menampilkan 64 data bawaan dari <em>Kertas Kerja Perkara 2026.xlsx</em>. Hubungkan URL Web App Google Apps Script (<code>/exec</code>) agar data tersimpan langsung di <strong>Google Sheets</strong>.
-        </span>
-      </div>
-      <button
-        id="btnBannerSetup"
-        type="button"
-        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white shrink-0 cursor-pointer self-start sm:self-auto"
-      >
-        <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
-        <span>Atur Koneksi API</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- MAIN CONTENT -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-7">
-
-    <!-- BAGIAN 1: RINGKASAN KPI UTAMA -->
-    <section aria-labelledby="section-kpi">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
-        <h2 id="section-kpi" class="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-          <i data-lucide="layout-dashboard" class="w-4 h-4 text-slate-400"></i>
-          Ringkasan Eksekutif &amp; Kinerja Penyelesaian
-        </h2>
-        <div class="flex items-center gap-2 flex-wrap">
-          <div class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-full border border-slate-200 text-xs no-print">
-            <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
-            <label for="yearFilter" class="text-slate-500 font-medium">Data:</label>
-            <select id="yearFilter" class="bg-transparent font-bold text-navy-900 focus:outline-none cursor-pointer">
-              <option value="ALL">Semua Data</option>
-            </select>
-          </div>
-          <span id="dataSourceBadge" class="text-xs font-medium text-slate-500 bg-white px-3 py-1 rounded-full border border-slate-200">
-            Sumber: Preview Lokal (64 Perkara)
-          </span>
-        </div>
-      </div>
-
-      <!-- 3 Kartu KPI Besar -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-        <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center justify-between print-break-inside">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Perkara Upaya Hukum &amp; Eksekusi</p>
-            <div class="mt-2 flex items-baseline gap-2">
-              <span id="kpiTotal" class="text-3xl sm:text-4xl font-extrabold text-navy-900">0</span>
-              <span class="text-xs font-medium text-slate-500">Perkara</span>
+            <div class="inline-flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-500"></i>
+              <select id="yearFilter" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1">
+                <option value="ALL">Semua Data</option>
+              </select>
             </div>
-            <p class="text-xs text-slate-400 mt-1">Akumulasi Banding, Kasasi, PK &amp; Eksekusi</p>
-          </div>
-          <div class="p-3.5 rounded-2xl bg-slate-100 text-navy-900">
-            <i data-lucide="briefcase" class="w-7 h-7"></i>
+
+            <div class="inline-flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-500"></i>
+              <select id="statusFilterTop" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1">
+                <option value="ALL">Semua Status</option>
+                <option value="Putus / Selesai">Putus / Selesai</option>
+                <option value="Dalam Proses">Dalam Proses</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        <div class="bg-white rounded-2xl p-5 border border-emerald-200/80 shadow-sm flex items-center justify-between print-break-inside">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-emerald-700">Putus / Selesai</p>
-            <div class="mt-2 flex items-baseline gap-2.5">
-              <span id="kpiSelesai" class="text-3xl sm:text-4xl font-extrabold text-emerald-600">0</span>
-              <span id="kpiSelesaiPct" class="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">0,0%</span>
+        <!-- BARIS 1: 4 KARTU KPI (ICON BULAT + ANGKA + RING GAUGE DI KARTU KE-4) -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <!-- KPI 1: Total Perkara (Teal Circle) -->
+          <button type="button" data-jump-view="cases" data-jump-stage="ALL" class="crm-card p-4 sm:p-5 flex items-center gap-4 text-left hover:border-[#0FA4A4]/50 transition-all cursor-pointer print-break-inside">
+            <div class="w-12 h-12 rounded-full bg-[#0FA4A4] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="briefcase" class="w-5 h-5"></i>
             </div>
-            <div class="w-36 bg-slate-100 rounded-full h-1.5 mt-2.5 overflow-hidden">
-              <div id="kpiSelesaiBar" class="bg-emerald-600 h-1.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+            <div class="min-w-0">
+              <p class="text-xs font-medium text-slate-500">Total Perkara</p>
+              <p id="kpiTotal" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0</p>
+              <p id="kpiTotalSub" class="text-[11px] font-semibold text-emerald-600 mt-0.5 truncate">4 tahapan aktif</p>
             </div>
-          </div>
-          <div class="p-3.5 rounded-2xl bg-emerald-50 text-emerald-600">
-            <i data-lucide="check-circle-2" class="w-7 h-7"></i>
-          </div>
-        </div>
+          </button>
 
-        <div class="bg-white rounded-2xl p-5 border border-amber-200/80 shadow-sm flex items-center justify-between print-break-inside">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-amber-700">Dalam Proses</p>
-            <div class="mt-2 flex items-baseline gap-2.5">
-              <span id="kpiProses" class="text-3xl sm:text-4xl font-extrabold text-amber-600">0</span>
-              <span id="kpiProsesPct" class="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">0,0%</span>
+          <!-- KPI 2: Dalam Proses (Deep Navy Circle) -->
+          <button type="button" data-jump-status="Dalam Proses" class="crm-card p-4 sm:p-5 flex items-center gap-4 text-left hover:border-[#0D2B52]/40 transition-all cursor-pointer print-break-inside">
+            <div class="w-12 h-12 rounded-full bg-[#0D2B52] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="clock" class="w-5 h-5"></i>
             </div>
-            <div class="w-36 bg-slate-100 rounded-full h-1.5 mt-2.5 overflow-hidden">
-              <div id="kpiProsesBar" class="bg-amber-500 h-1.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+            <div class="min-w-0">
+              <p class="text-xs font-medium text-slate-500">Dalam Proses</p>
+              <p id="kpiProses" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0</p>
+              <p id="kpiProsesSub" class="text-[11px] font-semibold text-amber-600 mt-0.5 truncate">0,0% berjalan</p>
             </div>
-          </div>
-          <div class="p-3.5 rounded-2xl bg-amber-50 text-amber-600">
-            <i data-lucide="clock" class="w-7 h-7"></i>
-          </div>
-        </div>
-      </div>
+          </button>
 
-      <!-- 4 Kartu Tahapan Perkara -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="stageCardsContainer"></div>
-    </section>
-
-    <!-- BAGIAN 2: VISUALISASI GRAFIK INTERAKTIF -->
-    <section aria-labelledby="section-charts" class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 id="section-charts" class="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-          <i data-lucide="bar-chart-3" class="w-4 h-4 text-slate-400"></i>
-          Visualisasi &amp; Analisis Statistik
-        </h2>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm print-break-inside">
-          <div class="flex items-center justify-between mb-4">
-            <div>
-              <h3 class="text-sm font-bold text-navy-900">Perkara Putus/Selesai vs Dalam Proses</h3>
-              <p class="text-xs text-slate-500">Distribusi status penyelesaian per tahapan upaya hukum</p>
+          <!-- KPI 3: Putus / Selesai (Coral Circle) -->
+          <button type="button" data-jump-status="Putus / Selesai" class="crm-card p-4 sm:p-5 flex items-center gap-4 text-left hover:border-[#F05A4A]/50 transition-all cursor-pointer print-break-inside">
+            <div class="w-12 h-12 rounded-full bg-[#F05A4A] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
             </div>
-            <span class="p-2 bg-slate-50 rounded-xl text-slate-400">
-              <i data-lucide="layers" class="w-4 h-4"></i>
-            </span>
-          </div>
-          <div class="relative h-64 w-full">
-            <canvas id="chartStackedBar"></canvas>
-          </div>
-        </div>
-
-        <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm print-break-inside">
-          <div class="flex items-center justify-between mb-4">
-            <div>
-              <h3 class="text-sm font-bold text-navy-900">Komposisi Status &amp; Proporsi</h3>
-              <p class="text-xs text-slate-500">Perbandingan keseluruhan perkara aktif</p>
+            <div class="min-w-0">
+              <p class="text-xs font-medium text-slate-500">Putus / Selesai</p>
+              <p id="kpiSelesai" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0</p>
+              <p id="kpiSelesaiSub" class="text-[11px] font-semibold text-emerald-600 mt-0.5 truncate">Rata-rata 0 hari</p>
             </div>
-            <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-semibold no-print">
-              <button id="btnDoughnutStatus" type="button" class="px-2.5 py-1 rounded-md bg-white text-navy-900 shadow-sm transition-all cursor-pointer">Status</button>
-              <button id="btnDoughnutTahap" type="button" class="px-2.5 py-1 rounded-md text-slate-500 hover:text-navy-900 transition-all cursor-pointer">Tahapan</button>
-            </div>
-          </div>
-          <div class="relative h-64 w-full flex items-center justify-center">
-            <canvas id="chartDoughnut"></canvas>
-          </div>
-        </div>
+          </button>
 
-        <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm print-break-inside">
-          <div class="flex items-center justify-between gap-2 mb-4">
-            <div>
-              <h3 id="monthlyTrendTitle" class="text-sm font-bold text-navy-900">Tren Perkara Masuk Bulanan Tahun 2026 (Jan–Des)</h3>
-              <p id="monthlyTrendSubtitle" class="text-xs text-slate-500">Berdasarkan tanggal pendaftaran/akta upaya hukum di tahun 2026</p>
-            </div>
-            <select id="trendYearSelect" class="no-print text-xs font-bold text-navy-900 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer focus:outline-none">
-              <option value="2026">2026</option>
-            </select>
-          </div>
-          <div class="relative h-64 w-full">
-            <canvas id="chartMonthlyTrend"></canvas>
-          </div>
-        </div>
-
-        <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm print-break-inside">
-          <div class="flex items-center justify-between mb-4">
-            <div>
-              <h3 class="text-sm font-bold text-navy-900">Rata-Rata Durasi Penyelesaian (Hari)</h3>
-              <p class="text-xs text-slate-500">Kirim Berkas / Penetapan vs Total s.d. Putus</p>
-            </div>
-            <span class="p-2 bg-slate-50 rounded-xl text-slate-400">
-              <i data-lucide="timer" class="w-4 h-4"></i>
-            </span>
-          </div>
-          <div class="relative h-64 w-full">
-            <canvas id="chartDuration"></canvas>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- BAGIAN 3: PANEL INSIGHT & TEMUAN AUDIT DATA (QC) DINAMIS -->
-    <section aria-labelledby="section-qc">
-      <div class="flex items-center justify-between mb-3">
-        <h2 id="section-qc" class="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-          <i data-lucide="shield-alert" class="w-4 h-4 text-slate-400"></i>
-          Panel Insight &amp; Temuan Audit Data (QC Otomatis)
-        </h2>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <!-- Insight 1: Keterkaitan Perkara Dinamis -->
-        <div class="bg-white rounded-2xl p-5 border-l-4 border-l-blue-600 border border-slate-200/80 shadow-sm print-break-inside">
-          <div class="flex items-center gap-2.5 mb-2">
-            <div class="p-2 rounded-xl bg-blue-50 text-blue-600">
-              <i data-lucide="git-branch" class="w-4 h-4"></i>
-            </div>
-            <h3 class="text-sm font-bold text-navy-900">Keterkaitan Tahapan Perkara</h3>
-          </div>
-          <ul id="insightLinksList" class="space-y-2 text-xs text-slate-600 leading-relaxed"></ul>
-        </div>
-
-        <!-- Insight 2: Menunggu Berkas Kembali Dinamis -->
-        <div class="bg-white rounded-2xl p-5 border-l-4 border-l-amber-500 border border-slate-200/80 shadow-sm print-break-inside">
-          <div class="flex items-center gap-2.5 mb-2">
-            <div class="p-2 rounded-xl bg-amber-50 text-amber-600">
-              <i data-lucide="inbox" class="w-4 h-4"></i>
-            </div>
-            <h3 class="text-sm font-bold text-navy-900">Menunggu Berkas Kembali</h3>
-          </div>
-          <p id="insightWaitingText" class="text-xs text-slate-600 mb-2.5 leading-relaxed"></p>
-          <div id="insightWaitingBadges" class="flex flex-wrap gap-1.5"></div>
-        </div>
-
-        <!-- Insight 3: Temuan Audit QC Dinamis -->
-        <div class="bg-white rounded-2xl p-5 border-l-4 border-l-rose-500 border border-slate-200/80 shadow-sm print-break-inside">
-          <div class="flex items-center justify-between gap-2 mb-2">
-            <div class="flex items-center gap-2.5">
-              <div class="p-2 rounded-xl bg-rose-50 text-rose-600">
-                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+          <!-- KPI 4: Tingkat Penyelesaian + Mini Circular Ring Gauge (Persis Sales Target 76%) -->
+          <div class="crm-card p-4 sm:p-5 flex items-center justify-between gap-3 print-break-inside">
+            <div class="flex items-center gap-3.5 min-w-0">
+              <div class="w-12 h-12 rounded-full bg-[#0D9488] text-white flex items-center justify-center shrink-0 shadow-sm">
+                <i data-lucide="target" class="w-5 h-5"></i>
               </div>
-              <h3 class="text-sm font-bold text-navy-900">Temuan Audit QC Otomatis</h3>
+              <div class="min-w-0">
+                <p class="text-xs font-medium text-slate-500">Penyelesaian</p>
+                <p id="kpiRatePct" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0%</p>
+                <p id="kpiRateSub" class="text-[11px] font-medium text-slate-500 mt-0.5 truncate tabular-nums">0 / 0 Perkara</p>
+              </div>
             </div>
-            <span id="qcCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">0</span>
+            <!-- SVG Ring Gauge -->
+            <div class="w-14 h-14 shrink-0 relative flex items-center justify-center">
+              <svg viewBox="0 0 64 64" class="w-full h-full -rotate-90">
+                <circle cx="32" cy="32" r="24" fill="none" stroke="#E8EEF5" stroke-width="6.5" />
+                <circle id="kpiRingArc" cx="32" cy="32" r="24" fill="none" stroke="#0FA4A4" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8" class="transition-all duration-700" />
+              </svg>
+            </div>
           </div>
-          <ul id="insightQcList" class="space-y-2 text-xs text-slate-600 leading-relaxed max-h-40 overflow-y-auto pr-1"></ul>
-        </div>
-      </div>
-    </section>
+        </section>
 
-    <!-- BAGIAN 4: TABEL EKSPLORASI DATA LENGKAP -->
-    <section id="tableSection" aria-labelledby="section-table" class="bg-white rounded-2xl border border-slate-200/80 shadow-sm">
-      <div class="p-5 border-b border-slate-200 space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h2 id="section-table" class="text-base font-bold text-navy-900 flex items-center gap-2">
-              <i data-lucide="table-2" class="w-5 h-5 text-emerald-600"></i>
-              Eksplorasi Data Perkara Lengkap
-            </h2>
-            <p class="text-xs text-slate-500 mt-0.5">
-              Klik pada baris perkara untuk melihat timeline lengkap seluruh kolom Excel, durasi, dan keterkaitan tahapan.
-            </p>
+        <!-- BARIS 2: PIPELINE TAHAPAN CHEVRON (KIRI 8) + PROGRES PENYELESAIAN (KANAN 4) -->
+        <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <!-- Kiri: Pipeline Tahapan Perkara (5 Chevron Columns) -->
+          <div class="xl:col-span-8 crm-card p-5 flex flex-col print-break-inside">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 class="text-[15px] font-bold text-[#10203A]">Pipeline Tahapan Perkara</h2>
+                <p class="text-xs text-slate-500">Alur upaya hukum, berkas menunggu kembali, dan eksekusi</p>
+              </div>
+              <button type="button" data-jump-view="cases" data-jump-stage="ALL" class="no-print text-xs font-semibold text-[#0FA4A4] hover:text-[#0B6F78] cursor-pointer">
+                Lihat Semua
+              </button>
+            </div>
+
+            <div class="overflow-x-auto table-scroll-wrapper -mx-1 px-1 pb-1">
+              <div id="pipelineBoard" class="grid grid-cols-5 gap-1.5 min-w-[620px] xl:min-w-0"></div>
+            </div>
           </div>
-          <div class="flex items-center gap-2 no-print shrink-0">
-            <button
-              id="btnAddCaseTable"
-              type="button"
-              class="hidden inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer"
-            >
+
+          <!-- Kanan: Progres Penyelesaian (Semicircle Gauge + Mini Monthly Bar) -->
+          <div class="xl:col-span-4 crm-card p-5 flex flex-col justify-between print-break-inside">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h2 class="text-[15px] font-bold text-[#10203A]">Progres Penyelesaian</h2>
+              <select id="trendYearSelect" class="no-print text-xs font-bold text-[#0FA4A4] bg-[#EDFBFB] border border-[#CBEFEE] rounded-lg px-2 py-1 cursor-pointer focus:outline-none">
+                <option value="2026">2026</option>
+              </select>
+            </div>
+
+            <!-- Stats Kiri + Semicircle Gauge Kanan -->
+            <div class="grid grid-cols-12 items-center gap-2 my-1">
+              <div class="col-span-5 space-y-2.5">
+                <div>
+                  <p class="text-[11px] text-slate-500">Total Masuk</p>
+                  <p id="progTotal" class="text-base font-extrabold text-[#10203A] tabular-nums">0 Perkara</p>
+                </div>
+                <div>
+                  <p class="text-[11px] text-slate-500">Putus / Selesai</p>
+                  <p id="progSelesai" class="text-sm font-bold text-[#0FA4A4] tabular-nums">0 Perkara</p>
+                </div>
+                <div>
+                  <p class="text-[11px] text-slate-500">Dalam Proses</p>
+                  <p id="progProses" class="text-sm font-bold text-[#F05A4A] tabular-nums">0 Perkara</p>
+                </div>
+              </div>
+
+              <div class="col-span-7 flex flex-col items-center justify-center">
+                <div class="relative w-full max-w-[195px]">
+                  <svg viewBox="0 0 200 112" class="w-full h-auto overflow-visible">
+                    <path d="M 20 98 A 80 80 0 0 1 180 98" fill="none" stroke="#E8EEF5" stroke-width="15" stroke-linecap="round" />
+                    <path id="semiGaugeArc" d="M 20 98 A 80 80 0 0 1 180 98" fill="none" stroke="#0FA4A4" stroke-width="15" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" class="transition-all duration-700" />
+                  </svg>
+                  <div class="absolute inset-x-0 bottom-2 text-center">
+                    <p id="semiGaugeText" class="text-2xl font-extrabold text-[#10203A] leading-none tabular-nums">0%</p>
+                    <p class="text-[10.5px] text-slate-500 mt-1">tingkat penyelesaian</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mini Monthly Bar Chart (Jan–Des) -->
+            <div class="mt-3 pt-3 border-t border-slate-100">
+              <div class="flex items-center justify-between text-[11px] text-slate-500 mb-1.5">
+                <span id="miniMonthlyLabel">Masuk per Bulan (2026)</span>
+                <span id="miniMonthlyPeak" class="font-semibold text-[#0FA4A4]">-</span>
+              </div>
+              <div class="relative h-28 w-full">
+                <canvas id="chartMiniMonthly"></canvas>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- BARIS 3: KOMPOSISI PERKARA (4) + KINERJA TAHAPAN (4) + TINDAK LANJUT & AUDIT QC (4) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- Kartu 1: Komposisi Perkara (Doughnut Center Numeral + Legend + Rasio Banding->Kasasi) -->
+          <div class="lg:col-span-4 crm-card p-5 flex flex-col justify-between print-break-inside">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h2 class="text-[15px] font-bold text-[#10203A]">Komposisi Perkara</h2>
+              <div class="inline-flex rounded-lg bg-[#F4F7FA] p-0.5 text-[11px] font-semibold no-print border border-[#E6ECF2]">
+                <button id="btnDoughnutTahap" type="button" class="px-2 py-1 rounded-md bg-white text-[#10203A] shadow-xs cursor-pointer">Tahapan</button>
+                <button id="btnDoughnutStatus" type="button" class="px-2 py-1 rounded-md text-slate-500 hover:text-[#10203A] cursor-pointer">Status</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-12 items-center gap-3 my-1">
+              <div class="col-span-6 relative h-40 flex items-center justify-center">
+                <canvas id="chartDoughnut"></canvas>
+                <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span id="doughnutCenterVal" class="text-xl font-extrabold text-[#10203A] leading-none tabular-nums">0</span>
+                  <span id="doughnutCenterLbl" class="text-[10px] font-medium text-slate-400 mt-1">Total Perkara</span>
+                </div>
+              </div>
+              <div id="doughnutCustomLegend" class="col-span-6 space-y-2 text-xs"></div>
+            </div>
+
+            <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <p class="text-[11px] text-slate-500">Rasio Banding → Kasasi</p>
+                <p id="ratioB2kVal" class="text-lg font-extrabold text-[#0FA4A4] tabular-nums">0,0%</p>
+              </div>
+              <span id="ratioB2kSub" class="text-[11px] font-semibold text-slate-600 bg-[#F4F7FA] px-2.5 py-1 rounded-lg border border-[#E6ECF2]">0 dari 0</span>
+            </div>
+          </div>
+
+          <!-- Kartu 2: Kinerja & Durasi Tahapan (Horizontal Progress Leaderboard) -->
+          <div class="lg:col-span-4 crm-card p-5 flex flex-col justify-between print-break-inside">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h2 class="text-[15px] font-bold text-[#10203A]">Kinerja &amp; Durasi Tahapan</h2>
+              <button type="button" data-jump-view="cases" data-jump-stage="ALL" class="no-print text-xs font-semibold text-[#0FA4A4] hover:text-[#0B6F78] cursor-pointer">
+                Detail
+              </button>
+            </div>
+
+            <div id="stageLeaderboard" class="space-y-3.5 my-1"></div>
+
+            <div class="mt-4 pt-3 border-t border-slate-100 text-center">
+              <button type="button" data-jump-view="cases" data-jump-stage="ALL" class="no-print text-xs font-semibold text-[#0FA4A4] hover:text-[#0B6F78] cursor-pointer">
+                Lihat Tabel Lengkap Semua Perkara
+              </button>
+            </div>
+          </div>
+
+          <!-- Kartu 3: Tindak Lanjut & Audit QC (Follow-up Reminders) -->
+          <div class="lg:col-span-4 crm-card p-5 flex flex-col justify-between print-break-inside">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2">
+                <h2 class="text-[15px] font-bold text-[#10203A]">Tindak Lanjut &amp; QC</h2>
+                <span id="remindersBadge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-50 text-[#F05A4A] border border-rose-200">0</span>
+              </div>
+              <button type="button" data-jump-view="qc" class="no-print text-xs font-semibold text-[#0FA4A4] hover:text-[#0B6F78] cursor-pointer">
+                Lihat Semua
+              </button>
+            </div>
+
+            <div id="remindersList" class="space-y-2.5 flex-1"></div>
+          </div>
+        </section>
+
+        <!-- BARIS 4: AKTIVITAS & PERKARA TERBARU (KIRI 8) + TREN PERKARA MASUK (KANAN 4) -->
+        <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <!-- Kiri: Horizontal 5-Node Activity Timeline -->
+          <div class="xl:col-span-8 crm-card p-5 flex flex-col justify-between print-break-inside">
+            <div class="flex items-center justify-between gap-2 mb-5">
+              <div>
+                <h2 class="text-[15px] font-bold text-[#10203A]">Aktivitas &amp; Perkara Terbaru</h2>
+                <p class="text-xs text-slate-500">5 perkembangan putusan, pengiriman berkas, atau pendaftaran paling mutakhir</p>
+              </div>
+              <button type="button" data-jump-view="cases" data-jump-stage="ALL" class="no-print text-xs font-semibold text-[#0FA4A4] hover:text-[#0B6F78] cursor-pointer">
+                Lihat Semua
+              </button>
+            </div>
+
+            <div id="recentTimelineTrack" class="h-timeline-track grid grid-cols-1 sm:grid-cols-5 gap-4"></div>
+          </div>
+
+          <!-- Kanan: Tren Perkara Masuk (Dashed Teal Area Chart) -->
+          <div class="xl:col-span-4 crm-card p-5 flex flex-col justify-between print-break-inside">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <h2 class="text-[15px] font-bold text-[#10203A]">Tren &amp; Rata-Rata Durasi</h2>
+              <span id="areaYearBadge" class="text-[11px] font-bold text-[#0FA4A4] bg-[#EDFBFB] px-2 py-0.5 rounded-md">2026</span>
+            </div>
+
+            <div class="grid grid-cols-12 items-center gap-3 flex-1">
+              <div class="col-span-5 space-y-2.5">
+                <div>
+                  <p class="text-[11px] text-slate-500">Rata-rata Putus</p>
+                  <p id="trendAvgPutus" class="text-lg font-extrabold text-[#10203A] tabular-nums">0 hr</p>
+                </div>
+                <div>
+                  <p class="text-[11px] text-slate-500">Kirim Berkas</p>
+                  <p id="trendAvgKirim" class="text-sm font-bold text-[#0FA4A4] tabular-nums">0 hr</p>
+                </div>
+                <div>
+                  <p class="text-[11px] text-slate-500">Bulan Puncak</p>
+                  <p id="trendPeakLabel" class="text-xs font-bold text-[#0D2B52]">-</p>
+                </div>
+              </div>
+              <div class="col-span-7 relative h-36">
+                <canvas id="chartAreaTrend"></canvas>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 2: EKSPLORASI DATA PERKARA (BANDING / KASASI / PK / ALL)   -->
+      <!-- =============================================================== -->
+      <div id="view-cases" class="hidden space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 id="casesViewTitle" class="text-xl font-extrabold text-[#10203A]">Eksplorasi Data Perkara</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Klik pada baris perkara untuk membuka timeline lengkap seluruh kolom Excel.</p>
+          </div>
+          <div class="flex items-center gap-2 no-print flex-wrap">
+            <button id="btnAddCaseTable" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white shadow-xs cursor-pointer">
               <i data-lucide="plus" class="w-4 h-4"></i>
               <span>Tambah Perkara</span>
             </button>
-            <button
-              id="btnExportCsv"
-              type="button"
-              class="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-navy-900 hover:bg-navy-800 text-white transition-colors cursor-pointer"
-            >
+            <button id="btnExportCsv" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">
               <i data-lucide="download" class="w-4 h-4"></i>
               <span>Export CSV (<span id="exportCount">0</span>)</span>
             </button>
           </div>
         </div>
 
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
-          <div class="flex items-center gap-1.5 flex-wrap" id="stageTabs">
-            <button type="button" data-stage="ALL" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-navy-900 text-white">
-              Semua (<span id="tabCountALL">0</span>)
-            </button>
-            <button type="button" data-stage="Banding" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
-              Banding (<span id="tabCountBanding">0</span>)
-            </button>
-            <button type="button" data-stage="Kasasi" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
-              Kasasi (<span id="tabCountKasasi">0</span>)
-            </button>
-            <button type="button" data-stage="PK" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
-              PK (<span id="tabCountPK">0</span>)
-            </button>
-            <button type="button" data-stage="Eksekusi" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
-              Eksekusi (<span id="tabCountEksekusi">0</span>)
-            </button>
-          </div>
+        <section class="crm-card overflow-hidden">
+          <!-- Controls Bar -->
+          <div class="p-4 sm:p-5 border-b border-[#E6ECF2] flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
+            <div class="flex items-center gap-1.5 flex-wrap" id="stageTabs">
+              <button type="button" data-stage="ALL" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#0B1F3A] text-white">
+                Semua (<span id="tabCountALL">0</span>)
+              </button>
+              <button type="button" data-stage="Banding" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
+                Banding (<span id="tabCountBanding">0</span>)
+              </button>
+              <button type="button" data-stage="Kasasi" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
+                Kasasi (<span id="tabCountKasasi">0</span>)
+              </button>
+              <button type="button" data-stage="PK" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
+                PK (<span id="tabCountPK">0</span>)
+              </button>
+              <button type="button" data-stage="Eksekusi" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
+                Eksekusi (<span id="tabCountEksekusi">0</span>)
+              </button>
+            </div>
 
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <select
-              id="statusFilter"
-              class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="Putus / Selesai">Putus / Selesai</option>
-              <option value="Dalam Proses">Dalam Proses</option>
-            </select>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <select id="statusFilter" class="px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
+                <option value="ALL">Semua Status</option>
+                <option value="Putus / Selesai">Putus / Selesai</option>
+                <option value="Dalam Proses">Dalam Proses</option>
+              </select>
 
-            <div class="relative flex-1 sm:w-64">
-              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <input
-                type="text"
-                id="searchInput"
-                placeholder="Cari No. Perkara, Pemohon, Tahap..."
-                class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
-              />
+              <div class="relative flex-1 sm:w-64">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input
+                  type="text"
+                  id="searchInput"
+                  placeholder="Filter No. Perkara, Pemohon..."
+                  class="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E6ECF2] text-xs text-slate-800 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]"
+                />
+              </div>
             </div>
           </div>
+
+          <!-- Responsive Table -->
+          <div class="w-full overflow-x-auto table-scroll-wrapper">
+            <table class="w-full table-auto text-left border-collapse">
+              <thead>
+                <tr class="bg-[#F8FAFC] border-b border-[#E6ECF2] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-3 w-10 text-center whitespace-nowrap">No</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Tahapan</th>
+                  <th class="py-3 px-2.5">Nomor Perkara</th>
+                  <th class="py-3 px-2.5">Pemohon / Jenis</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Tgl Daftar</th>
+                  <th class="py-3 px-2.5">No. Upaya Hukum / Info</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Tgl Putus / Penetapan</th>
+                  <th class="py-3 px-2.5 text-center whitespace-nowrap">Durasi</th>
+                  <th class="py-3 px-3 min-w-[165px]">Status / Tahap</th>
+                  <th id="thAdminActions" class="hidden py-3 px-2.5 text-center whitespace-nowrap no-print">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="tableBody" class="divide-y divide-slate-100 text-xs text-slate-700"></tbody>
+            </table>
+          </div>
+
+          <div id="emptyState" class="hidden py-12 text-center">
+            <div class="inline-flex p-3 rounded-2xl bg-slate-100 text-slate-400 mb-3">
+              <i data-lucide="search-x" class="w-6 h-6"></i>
+            </div>
+            <p class="text-sm font-semibold text-slate-700">Tidak ada perkara yang cocok</p>
+            <p class="text-xs text-slate-500 mt-1">Coba ubah kata kunci pencarian atau filter tahapan/status/tahun.</p>
+          </div>
+
+          <div class="px-5 py-3 bg-[#F8FAFC] border-t border-[#E6ECF2] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+            <span id="tableSummaryText">Menampilkan 0 dari 0 perkara</span>
+            <span id="tableLatencyText" class="text-[11px] text-slate-400">Durasi dihitung otomatis dari tanggal daftar hingga tanggal putus/penetapan</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 3: AUDIT & QC OTOMATIS                                     -->
+      <!-- =============================================================== -->
+      <div id="view-qc" class="hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h1 class="text-xl font-extrabold text-[#10203A]">Audit Data (QC) &amp; Keterkaitan Perkara</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Deteksi otomatis anomali kertas kerja, perkara putus menunggu berkas kembali, dan relasi lintas tahapan.</p>
+          </div>
+          <span id="qcViewSummary" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-[#F05A4A] border border-rose-200 self-start">0 Temuan</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="crm-card p-5 border-t-4 border-t-[#F05A4A]">
+            <div class="flex items-center gap-2.5 mb-3">
+              <div class="w-9 h-9 rounded-xl bg-rose-50 text-[#F05A4A] flex items-center justify-center"><i data-lucide="alert-triangle" class="w-4 h-4"></i></div>
+              <h2 class="text-sm font-bold text-[#10203A]">Temuan Audit QC</h2>
+            </div>
+            <ul id="qcViewFindingsList" class="space-y-2.5 text-xs text-slate-600"></ul>
+          </div>
+
+          <div class="crm-card p-5 border-t-4 border-t-amber-500">
+            <div class="flex items-center gap-2.5 mb-3">
+              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="inbox" class="w-4 h-4"></i></div>
+              <h2 class="text-sm font-bold text-[#10203A]">Menunggu Berkas Kembali</h2>
+            </div>
+            <div id="qcViewWaitingList" class="space-y-2 text-xs text-slate-600"></div>
+          </div>
+
+          <div class="crm-card p-5 border-t-4 border-t-[#0FA4A4]">
+            <div class="flex items-center gap-2.5 mb-3">
+              <div class="w-9 h-9 rounded-xl bg-[#EDFBFB] text-[#0FA4A4] flex items-center justify-center"><i data-lucide="git-branch" class="w-4 h-4"></i></div>
+              <h2 class="text-sm font-bold text-[#10203A]">Keterkaitan Lintas Tahapan</h2>
+            </div>
+            <ul id="qcViewLinksList" class="space-y-2.5 text-xs text-slate-600"></ul>
+          </div>
         </div>
       </div>
 
-      <div class="w-full overflow-x-auto table-scroll-wrapper">
-        <table class="w-full table-auto text-left border-collapse">
-          <thead>
-            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <th class="py-2.5 px-2.5 w-10 text-center whitespace-nowrap">No</th>
-              <th class="py-2.5 px-2.5 whitespace-nowrap">Tahapan</th>
-              <th class="py-2.5 px-2.5">Nomor Perkara</th>
-              <th class="py-2.5 px-2.5">Pemohon / Jenis</th>
-              <th class="py-2.5 px-2.5 whitespace-nowrap">Tgl Daftar</th>
-              <th class="py-2.5 px-2.5">No. Upaya Hukum / Info</th>
-              <th class="py-2.5 px-2.5 whitespace-nowrap">Tgl Putus / Penetapan</th>
-              <th class="py-2.5 px-2.5 text-center whitespace-nowrap">Durasi</th>
-              <th class="py-2.5 px-3 min-w-[165px]">Status / Tahap</th>
-              <th id="thAdminActions" class="hidden py-2.5 px-2.5 text-center whitespace-nowrap no-print">Aksi</th>
-            </tr>
-          </thead>
-          <tbody id="tableBody" class="divide-y divide-slate-100 text-xs text-slate-700"></tbody>
-        </table>
-      </div>
-
-      <div id="emptyState" class="hidden py-12 text-center">
-        <div class="inline-flex p-3 rounded-2xl bg-slate-100 text-slate-400 mb-3">
-          <i data-lucide="search-x" class="w-6 h-6"></i>
+      <!-- =============================================================== -->
+      <!-- VIEW 4: LOG AKTIVITAS (AUDIT_LOG)                               -->
+      <!-- =============================================================== -->
+      <div id="view-audit" class="hidden space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h1 class="text-xl font-extrabold text-[#10203A]">Log Aktivitas Admin</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Rekam jejak seluruh perubahan data, impor Excel, dan login dari sheet <code>AUDIT_LOG</code>.</p>
+          </div>
+          <button id="btnAuditViewRefresh" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-[#10203A] border border-[#E6ECF2] cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Muat Ulang</span>
+          </button>
         </div>
-        <p class="text-sm font-semibold text-slate-700">Tidak ada perkara yang cocok</p>
-        <p class="text-xs text-slate-500 mt-1">Coba ubah kata kunci pencarian atau filter tahapan/status/tahun.</p>
+
+        <div id="auditViewAuthPrompt" class="crm-card p-8 text-center space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-[#EDFBFB] text-[#0FA4A4] flex items-center justify-center mx-auto">
+            <i data-lucide="lock" class="w-5 h-5"></i>
+          </div>
+          <p class="text-sm font-bold text-[#10203A]">Khusus Admin Terautentikasi</p>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">Masuk sebagai Admin (dalam mode Live Google Sheets) untuk melihat riwayat perubahan data pada sheet <code>AUDIT_LOG</code>.</p>
+          <button id="btnAuditViewLogin" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
+            Login Admin Sekarang
+          </button>
+        </div>
+
+        <div id="auditViewTableWrap" class="hidden crm-card overflow-hidden">
+          <div class="overflow-x-auto table-scroll-wrapper">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead class="bg-[#F8FAFC] border-b border-[#E6ECF2] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th class="py-3 px-4">Waktu</th>
+                  <th class="py-3 px-3">Admin</th>
+                  <th class="py-3 px-3">Aksi</th>
+                  <th class="py-3 px-3">Tahap / Perkara</th>
+                  <th class="py-3 px-4">Ringkasan</th>
+                </tr>
+              </thead>
+              <tbody id="auditViewTbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
-      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 rounded-b-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
-        <span id="tableSummaryText">Menampilkan 0 dari 0 perkara</span>
-        <span id="tableLatencyText" class="text-[11px] text-slate-400">Durasi dihitung otomatis dari tanggal daftar hingga tanggal putus/penetapan</span>
-      </div>
-    </section>
-  </main>
+    </main>
 
-  <!-- FOOTER -->
-  <footer class="bg-white border-t border-slate-200 mt-8 py-4">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+    <!-- FOOTER RINGKAS -->
+    <footer class="px-6 py-4 text-[11px] text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-[#E6ECF2] bg-white/60 mt-4">
       <span>&copy; 2026 Pengadilan Tata Usaha Negara Palembang (PTUN.PLG) — Sistem Monitoring Kertas Kerja Perkara</span>
-      <span class="text-slate-400">Google Sheets Database &bull; GAS REST API v2.0</span>
-    </div>
-  </footer>
+      <span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span>
+    </footer>
+  </div>
 
   <!-- =================================================================== -->
   <!-- MODAL 1: DETAIL TIMELINE LENGKAP PERKARA                            -->
   <!-- =================================================================== -->
-  <div id="caseModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-navy-900/60 backdrop-blur-sm no-print">
-    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-modal-in">
-      <div class="bg-navy-900 text-white px-6 py-4 flex items-start justify-between gap-4">
+  <div id="caseModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#0B1F3A]/60 backdrop-blur-sm no-print">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-[#E6ECF2] overflow-hidden animate-modal-in">
+      <div class="bg-[#0B1F3A] text-white px-6 py-4 flex items-start justify-between gap-4">
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap mb-1">
-            <span id="modalStageBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide bg-blue-500/20 text-blue-300">Banding</span>
+            <span id="modalStageBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide bg-teal-500/20 text-teal-200">Banding</span>
             <span id="modalStatusBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Putus / Selesai</span>
-            <span id="modalNoUrutBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300">No. 1</span>
+            <span id="modalNoUrutBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 text-slate-200">No. 1</span>
           </div>
           <h3 id="modalCaseNumber" class="text-lg font-bold tracking-tight break-words">-</h3>
           <p id="modalPemohon" class="text-xs text-slate-300 mt-0.5 break-words">-</p>
         </div>
-        <button id="btnCloseModal" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0">
+        <button id="btnCloseModal" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
       <div class="p-6 space-y-5 max-h-[72vh] overflow-y-auto">
-        <!-- QC Alert inside Modal -->
         <div id="modalQcAlert" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1"></div>
 
-        <!-- Cross-stage links -->
-        <div id="modalRelatedContainer" class="hidden p-3.5 rounded-xl bg-blue-50 border border-blue-200/80">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-blue-700 mb-1.5 flex items-center gap-1.5">
+        <div id="modalRelatedContainer" class="hidden p-3.5 rounded-xl bg-[#EDFBFB] border border-[#CBEFEE]">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-[#0B6F78] mb-1.5 flex items-center gap-1.5">
             <i data-lucide="git-branch" class="w-3.5 h-3.5"></i>
             Keterkaitan Tahapan Lain
           </p>
           <div id="modalRelatedTags" class="flex flex-wrap gap-2"></div>
         </div>
 
-        <!-- Timeline seluruh milestone kolom Excel -->
         <div>
           <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Timeline Detail Kertas Kerja</h4>
           <div id="modalTimeline" class="relative pl-6 space-y-3.5 border-l-2 border-slate-200 ml-2"></div>
         </div>
 
-        <!-- Duration Cards -->
         <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <div class="p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2]">
             <p id="modalDur1Label" class="text-[11px] font-semibold text-slate-500">Durasi Kirim Berkas</p>
-            <p id="modalDur1Val" class="text-xl font-extrabold text-navy-900 mt-0.5">-</p>
+            <p id="modalDur1Val" class="text-xl font-extrabold text-[#10203A] mt-0.5">-</p>
           </div>
-          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+          <div class="p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2]">
             <p id="modalDur2Label" class="text-[11px] font-semibold text-slate-500">Total Durasi s.d. Putus</p>
-            <p id="modalDur2Val" class="text-xl font-extrabold text-emerald-600 mt-0.5">-</p>
+            <p id="modalDur2Val" class="text-xl font-extrabold text-[#0FA4A4] mt-0.5">-</p>
           </div>
         </div>
 
-        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+        <div class="p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2]">
           <p class="text-[11px] font-semibold text-slate-500">Tahap / Keterangan Terakhir</p>
-          <p id="modalTahapNote" class="text-xs font-semibold text-navy-900 mt-1">-</p>
+          <p id="modalTahapNote" class="text-xs font-semibold text-[#10203A] mt-1">-</p>
         </div>
       </div>
 
-      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+      <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-between gap-2">
         <div id="modalAdminActions" class="hidden flex items-center gap-2">
-          <button id="btnModalEdit" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer">
+          <button id="btnModalEdit" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#2E7CF6] hover:bg-blue-600 text-white transition-colors cursor-pointer">
             <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
             <span>Edit Perkara</span>
           </button>
@@ -575,7 +885,7 @@
             <span>Hapus</span>
           </button>
         </div>
-        <button id="btnCloseModalFooter" type="button" class="ml-auto px-4 py-2 rounded-xl text-xs font-semibold bg-navy-900 hover:bg-navy-800 text-white transition-colors cursor-pointer">
+        <button id="btnCloseModalFooter" type="button" class="ml-auto px-4 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white transition-colors cursor-pointer">
           Tutup Detail
         </button>
       </div>
@@ -585,14 +895,14 @@
   <!-- =================================================================== -->
   <!-- MODAL 2: FORM TAMBAH / EDIT PERKARA (ADMIN)                         -->
   <!-- =================================================================== -->
-  <div id="caseFormModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-navy-900/60 backdrop-blur-sm no-print">
-    <form id="caseForm" class="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-modal-in flex flex-col max-h-[90vh]">
-      <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between gap-4 shrink-0">
+  <div id="caseFormModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#0B1F3A]/60 backdrop-blur-sm no-print">
+    <form id="caseForm" class="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-[#E6ECF2] overflow-hidden animate-modal-in flex flex-col max-h-[90vh]">
+      <div class="bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between gap-4 shrink-0">
         <div>
           <h3 id="caseFormTitle" class="text-base font-bold">Tambah Perkara Baru</h3>
           <p class="text-xs text-slate-300 mt-0.5">Isi data sesuai kolom kertas kerja Excel. Tanggal boleh format YYYY-MM-DD, DD Bulan YYYY, atau multi-baris.</p>
         </div>
-        <button id="btnCloseCaseForm" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+        <button id="btnCloseCaseForm" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
@@ -603,7 +913,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
             <label for="cfStage" class="block text-xs font-semibold text-slate-700 mb-1">Tahapan *</label>
-            <select id="cfStage" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500">
+            <select id="cfStage" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">
               <option value="Banding">Banding</option>
               <option value="Kasasi">Kasasi</option>
               <option value="PK">Peninjauan Kembali (PK)</option>
@@ -612,22 +922,22 @@
           </div>
           <div>
             <label for="cfNo" class="block text-xs font-semibold text-slate-700 mb-1">No. Urut</label>
-            <input id="cfNo" type="text" placeholder="Otomatis jika kosong" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />
+            <input id="cfNo" type="text" placeholder="Otomatis jika kosong" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
           </div>
           <div>
             <label for="cfNoPerkara" class="block text-xs font-semibold text-slate-700 mb-1">Nomor Perkara *</label>
-            <input id="cfNoPerkara" type="text" required placeholder="Contoh: 35/G/2026/PTUN.PLG" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />
+            <input id="cfNoPerkara" type="text" required placeholder="Contoh: 35/G/2026/PTUN.PLG" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
           </div>
         </div>
 
         <div id="caseFormDynamicFields" class="space-y-5"></div>
       </div>
 
-      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+      <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-end gap-2 shrink-0">
         <button id="btnCancelCaseForm" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer">
           Batal
         </button>
-        <button id="btnSubmitCaseForm" type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
+        <button id="btnSubmitCaseForm" type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
           <i data-lucide="save" class="w-3.5 h-3.5"></i>
           <span>Simpan Perkara</span>
         </button>
@@ -638,18 +948,18 @@
   <!-- =================================================================== -->
   <!-- MODAL 3: KONFIRMASI HAPUS PERKARA (ADMIN)                           -->
   <!-- =================================================================== -->
-  <div id="deleteModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-navy-900/60 backdrop-blur-sm no-print">
-    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-modal-in">
+  <div id="deleteModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#0B1F3A]/60 backdrop-blur-sm no-print">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-[#E6ECF2] overflow-hidden animate-modal-in">
       <div class="p-6 space-y-3">
-        <div class="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+        <div class="w-11 h-11 rounded-2xl bg-rose-50 text-[#F05A4A] flex items-center justify-center">
           <i data-lucide="trash-2" class="w-5 h-5"></i>
         </div>
-        <h3 class="text-base font-bold text-navy-900">Hapus Data Perkara?</h3>
+        <h3 class="text-base font-bold text-[#10203A]">Hapus Data Perkara?</h3>
         <p id="deleteModalText" class="text-xs text-slate-600 leading-relaxed"></p>
       </div>
-      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+      <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-end gap-2">
         <button id="btnCancelDelete" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer">Batal</button>
-        <button id="btnConfirmDelete" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer">Ya, Hapus</button>
+        <button id="btnConfirmDelete" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#F05A4A] hover:bg-[#DC4738] text-white cursor-pointer">Ya, Hapus</button>
       </div>
     </div>
   </div>
@@ -657,14 +967,14 @@
   <!-- =================================================================== -->
   <!-- MODAL 4: PREVIEW & SINKRONISASI IMPORT EXCEL                        -->
   <!-- =================================================================== -->
-  <div id="importModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-navy-900/60 backdrop-blur-sm no-print">
-    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-modal-in flex flex-col max-h-[90vh]">
-      <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between gap-4 shrink-0">
+  <div id="importModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#0B1F3A]/60 backdrop-blur-sm no-print">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-[#E6ECF2] overflow-hidden animate-modal-in flex flex-col max-h-[90vh]">
+      <div class="bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between gap-4 shrink-0">
         <div>
           <h3 class="text-base font-bold">Pratinjau Import Excel (.xlsx)</h3>
           <p id="importFileName" class="text-xs text-slate-300 mt-0.5">-</p>
         </div>
-        <button id="btnCloseImportModal" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+        <button id="btnCloseImportModal" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
@@ -674,33 +984,32 @@
         <div id="importWarningsBox" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1"></div>
         <div id="importQcBox" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1"></div>
 
-        <!-- Opsi mode sinkronisasi ke Google Sheets -->
-        <div id="importModeBox" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-          <p class="text-xs font-bold text-navy-900">Pilih Mode Sinkronisasi ke Google Sheets</p>
+        <div id="importModeBox" class="p-4 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] space-y-2.5">
+          <p class="text-xs font-bold text-[#10203A]">Pilih Mode Sinkronisasi ke Google Sheets</p>
           <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
-            <input type="radio" name="importMode" value="upsert" checked class="mt-0.5 accent-emerald-600" />
+            <input type="radio" name="importMode" value="upsert" checked class="mt-0.5 accent-[#0FA4A4]" />
             <span>
-              <strong class="text-navy-900">Gabung / Perbarui (Upsert) — Disarankan:</strong>
+              <strong class="text-[#10203A]">Gabung / Perbarui (Upsert) — Disarankan:</strong>
               Memperbarui perkara dengan Nomor Perkara yang sudah ada dan menambahkan perkara baru tanpa menghapus data lama.
             </span>
           </label>
           <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
-            <input type="radio" name="importMode" value="replace" class="mt-0.5 accent-rose-600" />
+            <input type="radio" name="importMode" value="replace" class="mt-0.5 accent-[#F05A4A]" />
             <span>
-              <strong class="text-rose-700">Ganti Isi Sheet (Replace):</strong>
+              <strong class="text-[#F05A4A]">Ganti Isi Sheet (Replace):</strong>
               Menghapus baris perkara lama pada sheet yang terdeteksi di file Excel lalu menggantinya seluruhnya dengan isi file baru.
             </span>
           </label>
         </div>
-        <p id="importAuthHint" class="hidden text-xs text-slate-500 bg-slate-100 rounded-xl p-3">
-          💡 Anda dapat menerapkan file ini sebagai <strong>Preview Lokal</strong> sekarang. Untuk menyimpan ke <strong>Google Sheets</strong>, hubungkan URL API dan masuk sebagai <strong>Admin</strong> terlebih dahulu.
+        <p id="importAuthHint" class="hidden text-xs text-slate-500 bg-[#F4F7FA] rounded-xl p-3">
+          Anda dapat menerapkan file ini sebagai <strong>Preview Lokal</strong> sekarang. Untuk menyimpan ke <strong>Google Sheets</strong>, hubungkan URL API dan masuk sebagai <strong>Admin</strong> terlebih dahulu.
         </p>
       </div>
 
-      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 flex-wrap shrink-0">
+      <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-end gap-2 flex-wrap shrink-0">
         <button id="btnCancelImport" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer">Batal</button>
-        <button id="btnApplyPreview" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white cursor-pointer">Terapkan Preview Lokal</button>
-        <button id="btnSyncToSheets" type="button" class="hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
+        <button id="btnApplyPreview" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">Terapkan Preview Lokal</button>
+        <button id="btnSyncToSheets" type="button" class="hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
           <i data-lucide="cloud-upload" class="w-4 h-4"></i>
           <span>Simpan ke Google Sheets</span>
         </button>
@@ -711,34 +1020,34 @@
   <!-- =================================================================== -->
   <!-- MODAL 5: LOGIN ADMIN                                                -->
   <!-- =================================================================== -->
-  <div id="loginModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-navy-900/60 backdrop-blur-sm no-print">
-    <form id="loginForm" class="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 overflow-hidden animate-modal-in">
-      <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
+  <div id="loginModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#0B1F3A]/60 backdrop-blur-sm no-print">
+    <form id="loginForm" class="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-[#E6ECF2] overflow-hidden animate-modal-in">
+      <div class="bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between">
         <div>
           <h3 class="text-base font-bold">Login Admin</h3>
           <p class="text-xs text-slate-300 mt-0.5">Kelola perkara &amp; sinkronisasi Google Sheets</p>
         </div>
-        <button id="btnCloseLogin" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+        <button id="btnCloseLogin" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
       <div class="p-6 space-y-4">
         <div id="loginModeWarning" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-          Backend Google Apps Script belum terhubung. Anda tetap bisa mengatur URL API melalui tombol <strong>Atur Koneksi API</strong>.
+          Backend Google Apps Script belum terhubung. Atur URL API terlebih dahulu melalui tombol <strong>Atur URL API</strong> di bawah.
         </div>
         <div id="loginError" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700"></div>
         <div>
           <label for="loginUsername" class="block text-xs font-semibold text-slate-700 mb-1">Username</label>
-          <input id="loginUsername" type="text" autocomplete="username" required placeholder="admin" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />
+          <input id="loginUsername" type="text" autocomplete="username" required placeholder="admin" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
         </div>
         <div>
           <label for="loginPassword" class="block text-xs font-semibold text-slate-700 mb-1">Kata Sandi</label>
-          <input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Masukkan kata sandi admin" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />
+          <input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Masukkan kata sandi admin" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
         </div>
       </div>
-      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
-        <button id="btnLoginOpenConn" type="button" class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">Atur URL API</button>
-        <button id="btnSubmitLogin" type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
+      <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-between gap-2">
+        <button id="btnLoginOpenConn" type="button" class="text-xs font-semibold text-[#0FA4A4] hover:text-[#0B6F78] cursor-pointer">Atur URL API</button>
+        <button id="btnSubmitLogin" type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
           <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
           <span>Masuk</span>
         </button>
@@ -749,41 +1058,39 @@
   <!-- =================================================================== -->
   <!-- MODAL 6: PANEL ADMIN & KONEKSI API                                  -->
   <!-- =================================================================== -->
-  <div id="adminModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-navy-900/60 backdrop-blur-sm no-print">
-    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-modal-in flex flex-col max-h-[90vh]">
-      <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
+  <div id="adminModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#0B1F3A]/60 backdrop-blur-sm no-print">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-[#E6ECF2] overflow-hidden animate-modal-in flex flex-col max-h-[90vh]">
+      <div class="bg-[#0B1F3A] text-white px-6 py-4 flex items-center justify-between shrink-0">
         <div>
           <h3 class="text-base font-bold">Pengaturan Koneksi &amp; Panel Admin</h3>
           <p id="adminModalSubtitle" class="text-xs text-slate-300 mt-0.5">Hubungkan Google Apps Script REST API</p>
         </div>
-        <button id="btnCloseAdminModal" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
+        <button id="btnCloseAdminModal" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <!-- Tabs -->
-      <div class="flex items-center gap-1 px-6 pt-3 pb-2 border-b border-slate-200 overflow-x-auto shrink-0">
-        <button type="button" data-atab="koneksi" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-navy-900 text-white">Koneksi &amp; Cache</button>
+      <div class="flex items-center gap-1 px-6 pt-3 pb-2 border-b border-[#E6ECF2] overflow-x-auto shrink-0">
+        <button type="button" data-atab="koneksi" class="admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-[#0B1F3A] text-white">Koneksi &amp; Cache</button>
         <button type="button" data-atab="sandi" class="admin-tab admin-only-tab hidden px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">Ganti Sandi</button>
         <button type="button" data-atab="users" class="admin-tab admin-only-tab hidden px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">Kelola Admin</button>
         <button type="button" data-atab="audit" class="admin-tab admin-only-tab hidden px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-slate-100 text-slate-600">Log Aktivitas</button>
       </div>
 
       <div class="p-6 overflow-y-auto flex-1 space-y-4">
-        <!-- Tab 1: Koneksi & Cache -->
         <div id="atab-koneksi" class="admin-tab-pane space-y-4">
           <div class="space-y-2">
-            <label for="cfgGasUrlInput" class="block text-xs font-bold text-navy-900">URL Web App Google Apps Script (/exec)</label>
-            <input id="cfgGasUrlInput" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />
+            <label for="cfgGasUrlInput" class="block text-xs font-bold text-[#10203A]">URL Web App Google Apps Script (/exec)</label>
+            <input id="cfgGasUrlInput" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
             <p class="text-[11px] text-slate-500">URL ini disimpan di browser ini sebagai pengaturan cepat. Untuk deploy permanen bagi semua pengguna, tempelkan URL yang sama ke <code>frontend/js/config.js</code>.</p>
           </div>
           <div id="connTestResult" class="hidden p-3 rounded-xl text-xs font-medium"></div>
           <div class="flex items-center gap-2 flex-wrap">
-            <button id="btnTestConn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
+            <button id="btnTestConn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#2E7CF6] hover:bg-blue-600 text-white cursor-pointer">
               <i data-lucide="activity" class="w-3.5 h-3.5"></i>
               <span>Uji Koneksi</span>
             </button>
-            <button id="btnSaveConn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
+            <button id="btnSaveConn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
               <i data-lucide="save" class="w-3.5 h-3.5"></i>
               <span>Simpan &amp; Muat Data</span>
             </button>
@@ -792,23 +1099,22 @@
             </button>
           </div>
 
-          <div id="adminServerInfoBox" class="hidden p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+          <div id="adminServerInfoBox" class="hidden p-4 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] space-y-2.5 text-xs">
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <span class="font-bold text-navy-900">Info Database Google Sheets</span>
+              <span class="font-bold text-[#10203A]">Info Database Google Sheets</span>
               <button id="btnClearServerCache" type="button" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 font-semibold cursor-pointer">
                 <i data-lucide="zap" class="w-3 h-3"></i>
                 <span>Bersihkan Cache Server</span>
               </button>
             </div>
             <p id="adminSheetMeta" class="text-slate-600">-</p>
-            <a id="adminSheetLink" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-emerald-700 font-semibold hover:underline">
+            <a id="adminSheetLink" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-[#0FA4A4] font-semibold hover:underline">
               <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
               <span>Buka Spreadsheet Google Sheets</span>
             </a>
           </div>
         </div>
 
-        <!-- Tab 2: Ganti Sandi -->
         <form id="changePasswordForm" class="admin-tab-pane hidden space-y-4">
           <div id="cpMessage" class="hidden p-3 rounded-xl text-xs font-medium"></div>
           <div>
@@ -823,27 +1129,26 @@
             <label for="cpConfirm" class="block text-xs font-semibold text-slate-700 mb-1">Ulangi Kata Sandi Baru</label>
             <input id="cpConfirm" type="password" required minlength="8" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
           </div>
-          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
             Simpan Kata Sandi Baru
           </button>
         </form>
 
-        <!-- Tab 3: Kelola Admin -->
         <div id="atab-users" class="admin-tab-pane hidden space-y-4">
-          <form id="addUserForm" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-            <p class="text-xs font-bold text-navy-900">Tambah Akun Admin Baru</p>
+          <form id="addUserForm" class="p-4 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] space-y-3">
+            <p class="text-xs font-bold text-[#10203A]">Tambah Akun Admin Baru</p>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <input id="auUsername" type="text" required placeholder="username (min 3)" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
               <input id="auNama" type="text" required placeholder="Nama Lengkap" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
               <input id="auPassword" type="password" required minlength="8" placeholder="Kata sandi (min 8)" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
             </div>
-            <button type="submit" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-navy-900 hover:bg-navy-800 text-white cursor-pointer">
+            <button type="submit" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">
               + Tambah Admin
             </button>
           </form>
-          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+          <div class="overflow-x-auto border border-[#E6ECF2] rounded-xl">
             <table class="w-full text-left text-xs">
-              <thead class="bg-slate-50 text-[11px] uppercase text-slate-500">
+              <thead class="bg-[#F8FAFC] text-[11px] uppercase text-slate-500">
                 <tr>
                   <th class="py-2 px-3">Username</th>
                   <th class="py-2 px-3">Nama</th>
@@ -857,15 +1162,14 @@
           </div>
         </div>
 
-        <!-- Tab 4: Log Aktivitas -->
         <div id="atab-audit" class="admin-tab-pane hidden space-y-3">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-navy-900">Riwayat Aktivitas Admin (AUDIT_LOG)</span>
-            <button id="btnRefreshAudit" type="button" class="text-xs font-semibold text-blue-600 hover:underline cursor-pointer">Muat Ulang</button>
+            <span class="text-xs font-bold text-[#10203A]">Riwayat Aktivitas Admin (AUDIT_LOG)</span>
+            <button id="btnRefreshAudit" type="button" class="text-xs font-semibold text-[#0FA4A4] hover:underline cursor-pointer">Muat Ulang</button>
           </div>
-          <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-72 overflow-y-auto">
+          <div class="overflow-x-auto border border-[#E6ECF2] rounded-xl max-h-72 overflow-y-auto">
             <table class="w-full text-left text-[11px]">
-              <thead class="bg-slate-50 text-slate-500 sticky top-0">
+              <thead class="bg-[#F8FAFC] text-slate-500 sticky top-0">
                 <tr>
                   <th class="py-2 px-2.5">Waktu</th>
                   <th class="py-2 px-2.5">User</th>
@@ -880,18 +1184,18 @@
         </div>
       </div>
 
-      <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
-        <button id="btnCloseAdminFooter" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-navy-900 hover:bg-navy-800 text-white cursor-pointer">Tutup</button>
+      <div class="px-6 py-3 bg-[#F8FAFC] border-t border-[#E6ECF2] flex justify-end shrink-0">
+        <button id="btnCloseAdminFooter" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">Tutup</button>
       </div>
     </div>
   </div>
 
   <!-- Scripts -->
-  <script src="js/config.js?v=2.0.0"></script>
-  <script src="js/seed-fallback.js?v=2.0.0"></script>
-  <script src="js/api.js?v=2.0.0"></script>
-  <script src="js/excel-parser.js?v=2.0.0"></script>
-  <script src="js/analytics.js?v=2.0.0"></script>
-  <script src="js/app.js?v=2.0.0"></script>
+  <script src="js/config.js?v=3.0.0"></script>
+  <script src="js/seed-fallback.js?v=3.0.0"></script>
+  <script src="js/api.js?v=3.0.0"></script>
+  <script src="js/excel-parser.js?v=3.0.0"></script>
+  <script src="js/analytics.js?v=3.0.0"></script>
+  <script src="js/app.js?v=3.0.0"></script>
 </body>
 </html>

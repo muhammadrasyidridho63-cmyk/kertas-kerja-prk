@@ -1,10 +1,11 @@
 /**
  * app.js
- * Pengendali utama UI Dashboard Kertas Kerja Perkara PTUN Palembang.
- * - Keamanan DOM: semua data di-escape dengan escapeHtml(), semua interaksi via event delegation
- * - KPI, Grafik Chart.js, Insight & Audit QC 100% dinamis
- * - Modal Detail Timeline Lengkap (seluruh kolom Excel)
- * - CRUD Perkara & Sinkronisasi Import Excel (Upsert / Replace) untuk Admin
+ * Pengendali utama UI Dashboard Kertas Kerja Perkara PTUN Palembang
+ * (Modern SaaS Sidebar Layout + SPA Views + Google Sheets REST API).
+ * - Seluruh data melewati escapeHtml(); seluruh aksi memakai event delegation data-*
+ * - KPI + SVG Ring Gauge + 5-Chevron Pipeline + Semicircle Gauge + Mini Monthly Bar
+ * - Doughnut Center-Numeral + Leaderboard Durasi + Tindak Lanjut QC + Horizontal Timeline + Dashed Area Chart
+ * - CRUD Perkara 1-call (_sesudah) + Sinkronisasi Import Excel (Upsert/Replace) + Audit Log
  */
 
 (function () {
@@ -12,31 +13,35 @@
     Banding: {
       label: 'Banding',
       shortLabel: 'Banding',
-      color: '#2563EB',
-      bgLight: 'bg-blue-50',
-      textDark: 'text-blue-700',
+      mono: 'BN',
+      color: '#0FA4A4',
+      bgLight: 'bg-[#EDFBFB]',
+      textDark: 'text-[#0B6F78]',
       icon: 'arrow-up-right',
     },
     Kasasi: {
       label: 'Kasasi',
       shortLabel: 'Kasasi',
-      color: '#7C3AED',
-      bgLight: 'bg-purple-50',
-      textDark: 'text-purple-700',
+      mono: 'KS',
+      color: '#2E7CF6',
+      bgLight: 'bg-blue-50',
+      textDark: 'text-blue-700',
       icon: 'landmark',
     },
     PK: {
       label: 'Peninjauan Kembali (PK)',
       shortLabel: 'PK',
-      color: '#D97706',
-      bgLight: 'bg-amber-50',
-      textDark: 'text-amber-700',
+      mono: 'PK',
+      color: '#0D2B52',
+      bgLight: 'bg-slate-100',
+      textDark: 'text-[#0D2B52]',
       icon: 'file-search',
     },
     Eksekusi: {
       label: 'Eksekusi',
       shortLabel: 'Eksekusi',
-      color: '#059669',
+      mono: 'EK',
+      color: '#10B981',
       bgLight: 'bg-emerald-50',
       textDark: 'text-emerald-700',
       icon: 'gavel',
@@ -45,7 +50,7 @@
 
   var MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-  // Definisi form field lengkap per tahapan (100% sesuai kolom Excel)
+  // Definisi form lengkap semua kolom Excel per tahapan
   var FORM_SECTIONS = {
     Banding: [
       {
@@ -91,7 +96,7 @@
           { key: 'tglTerimaMemori', label: 'Tgl Terima Memori Kasasi', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglPemberitahuanMemori', label: 'Tgl Pemberitahuan Memori Kasasi', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglTerimaKontraMemori', label: 'Tgl Terima Kontra Memori Kasasi', type: 'text', placeholder: 'YYYY-MM-DD' },
-          { key: 'tglPemberitahuanKontraMemori', label: 'Tgl Pemberitahuan Kontra Memori', type: 'text', placeholder: 'YYYY-MM-DD' },
+          { key: 'tglPemberitahuanKontraMemori', label: 'Tgl Pemberitahuan Kontra Memori Kasasi', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglKirimBerkas', label: 'Tgl Pengiriman Berkas ke MA', type: 'text', placeholder: 'YYYY-MM-DD' },
         ],
       },
@@ -172,15 +177,16 @@
   // STATE APLIKASI
   // =========================================================================
   var allCases = [];
-  var isPreviewOverride = false; // True bila user menerapkan preview file Excel lokal
+  var isPreviewOverride = false;
   var lastSourceLabel = 'Preview Lokal';
   var lastSyncText = '';
-  var activeYearFilter = 'ALL'; // Default 'ALL' agar 64 data (termasuk 2 Eksekusi 2025) tampil utuh
+  var activeView = 'dashboard'; // 'dashboard' | 'cases' | 'qc' | 'audit'
+  var activeYearFilter = 'ALL';
   var activeTrendYear = (window.APP_CONFIG && window.APP_CONFIG.DEFAULT_YEAR) || 2026;
   var activeStageFilter = 'ALL';
   var activeStatusFilter = 'ALL';
   var searchQuery = '';
-  var doughnutMode = 'status';
+  var doughnutMode = 'stage'; // 'stage' (default 4 warna seperti referensi) | 'status'
 
   var currentModalCase = null;
   var editingCase = null;
@@ -188,13 +194,12 @@
   var pendingImportResult = null;
   var pendingImportFileName = '';
 
-  var chartStackedBar = null;
+  var chartMiniMonthly = null;
   var chartDoughnut = null;
-  var chartMonthlyTrend = null;
-  var chartDuration = null;
+  var chartAreaTrend = null;
 
   // =========================================================================
-  // UTILITAS KEAMANAN & FORMAT
+  // UTILITAS
   // =========================================================================
   function escapeHtml(str) {
     return String(str === null || str === undefined ? '' : str)
@@ -211,14 +216,21 @@
     return num.toFixed(dec).replace('.', ',');
   }
 
+  function initialsOf(name) {
+    var parts = String(name || 'PB').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'PB';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
   function showToast(message, type) {
     var container = document.getElementById('toastContainer');
     var toast = document.createElement('div');
     var cls = type === 'error'
-      ? 'bg-rose-600 text-white border-rose-300'
+      ? 'bg-[#F05A4A] text-white border-rose-200'
       : type === 'warning'
-      ? 'bg-amber-600 text-white border-amber-300'
-      : 'bg-navy-900 text-white border-emerald-400';
+      ? 'bg-amber-600 text-white border-amber-200'
+      : 'bg-[#0B1F3A] text-white border-[#0FA4A4]';
     toast.className = 'flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border-l-4 text-xs font-medium transition-all duration-300 ' + cls;
     toast.textContent = message;
     container.appendChild(toast);
@@ -226,7 +238,7 @@
       toast.style.opacity = '0';
       toast.style.transform = 'translateY(8px)';
       setTimeout(function () { toast.remove(); }, 300);
-    }, 4000);
+    }, 3800);
   }
 
   function refreshIcons() {
@@ -240,11 +252,78 @@
   }
 
   function getCasesForYearFilter() {
-    if (activeYearFilter === 'ALL') return allCases;
-    var targetY = String(activeYearFilter);
-    return allCases.filter(function (c) {
-      return (c.daftar && c.daftar.slice(0, 4) === targetY) || (c.putus && c.putus.slice(0, 4) === targetY);
+    var base = allCases;
+    if (activeYearFilter !== 'ALL') {
+      var targetY = String(activeYearFilter);
+      base = base.filter(function (c) {
+        return (c.daftar && c.daftar.slice(0, 4) === targetY) || (c.putus && c.putus.slice(0, 4) === targetY);
+      });
+    }
+    return base;
+  }
+
+  function getDashboardScopedCases() {
+    var base = getCasesForYearFilter();
+    if (activeStatusFilter !== 'ALL') {
+      base = base.filter(function (c) { return c.status === activeStatusFilter; });
+    }
+    return base;
+  }
+
+  // =========================================================================
+  // NAVIGASI SPA & SIDEBAR DRAWER
+  // =========================================================================
+  function openMobileSidebar() {
+    document.getElementById('appSidebar').classList.remove('-translate-x-full');
+    document.getElementById('mobileSidebarBackdrop').classList.remove('hidden');
+  }
+
+  function closeMobileSidebar() {
+    document.getElementById('appSidebar').classList.add('-translate-x-full');
+    document.getElementById('mobileSidebarBackdrop').classList.add('hidden');
+  }
+
+  function switchView(viewName, stageOpt) {
+    activeView = viewName;
+    if (viewName === 'cases' && stageOpt !== undefined) {
+      activeStageFilter = stageOpt;
+    }
+
+    ['dashboard', 'cases', 'qc', 'audit'].forEach(function (v) {
+      var el = document.getElementById('view-' + v);
+      if (el) el.classList.toggle('hidden', v !== viewName);
     });
+
+    // Update highlight tombol sidebar
+    document.querySelectorAll('#appSidebar [data-nav-view]').forEach(function (btn) {
+      var bv = btn.getAttribute('data-nav-view');
+      var bs = btn.getAttribute('data-nav-stage');
+      var isAct = (bv === viewName) && (bv !== 'cases' || bs === activeStageFilter);
+      btn.classList.toggle('active', isAct);
+    });
+
+    if (viewName === 'cases') {
+      var titleMap = {
+        ALL: 'Semua Data Perkara',
+        Banding: 'Data Perkara Banding',
+        Kasasi: 'Data Perkara Kasasi',
+        PK: 'Data Perkara Peninjauan Kembali (PK)',
+        Eksekusi: 'Data Perkara Eksekusi',
+      };
+      document.getElementById('casesViewTitle').textContent = titleMap[activeStageFilter] || 'Eksplorasi Data Perkara';
+      updateStageTabsUI();
+      renderTable();
+    } else if (viewName === 'dashboard') {
+      refreshDashboard();
+    } else if (viewName === 'qc') {
+      renderQcWorkspace();
+    } else if (viewName === 'audit') {
+      renderAuditWorkspace();
+    }
+
+    closeMobileSidebar();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    refreshIcons();
   }
 
   // =========================================================================
@@ -255,64 +334,102 @@
     var dot = document.getElementById('connDot');
     var txt = document.getElementById('connText');
     var btn = document.getElementById('btnConnBadge');
-    var banner = document.getElementById('previewBanner');
-    var badge = document.getElementById('dataSourceBadge');
     var latTxt = document.getElementById('tableLatencyText');
+    var footerInfo = document.getElementById('footerSyncInfo');
     var resetBtn = document.getElementById('btnResetPreview');
 
+    var promoDot = document.getElementById('sidebarPromoDot');
+    var promoTitle = document.getElementById('sidebarPromoTitle');
+    var promoDesc = document.getElementById('sidebarPromoDesc');
+    var promoBtnText = document.getElementById('sidebarPromoBtnText');
+
     if (live && !isPreviewOverride) {
-      dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-      txt.textContent = 'Live Google Sheets';
-      btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 hover:bg-emerald-500/30 transition-colors cursor-pointer';
-      banner.classList.add('hidden');
       var meta = window.API.getLastMeta();
-      var msInfo = meta.ms != null ? ' • ' + meta.ms + ' ms' + (meta.cached ? ' (cache)' : '') : '';
-      badge.textContent = 'Sumber: Google Sheets' + (lastSyncText ? ' • ' + lastSyncText : '');
-      latTxt.textContent = 'Tersambung Live ke Google Sheets' + msInfo;
+      var msInfo = meta.ms != null ? meta.ms + ' ms' + (meta.cached ? ' (cache)' : '') : 'aktif';
+      dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      txt.textContent = 'Live Google Sheets';
+      btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer';
+      latTxt.textContent = 'Tersambung Live ke Google Sheets • ' + msInfo;
+      footerInfo.textContent = 'Live Google Sheets' + (lastSyncText ? ' • Sinkron: ' + lastSyncText : '');
+
+      promoDot.className = 'w-2 h-2 rounded-full bg-emerald-300';
+      promoTitle.textContent = 'Google Sheets Live';
+      promoDesc.textContent = 'Database aktif (' + allCases.length + ' perkara • ' + msInfo + '). Kelola koneksi & cache server.';
+      promoBtnText.textContent = 'Pengaturan Server';
     } else if (isPreviewOverride) {
-      dot.className = 'w-2 h-2 rounded-full bg-sky-400';
+      dot.className = 'w-2 h-2 rounded-full bg-sky-500';
       txt.textContent = 'Preview File Excel';
-      btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/20 text-sky-200 border border-sky-400/40 hover:bg-sky-500/30 transition-colors cursor-pointer';
-      banner.classList.add('hidden');
-      badge.textContent = 'Sumber: ' + lastSourceLabel + ' (Preview Lokal)';
-      latTxt.textContent = 'Perubahan file lokal belum tersimpan ke Google Sheets';
+      btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition-colors cursor-pointer';
+      latTxt.textContent = 'Pratinjau lokal dari ' + lastSourceLabel + ' (belum disimpan ke Google Sheets)';
+      footerInfo.textContent = 'Preview File Lokal: ' + lastSourceLabel;
+
+      promoDot.className = 'w-2 h-2 rounded-full bg-sky-200';
+      promoTitle.textContent = 'Preview File Excel';
+      promoDesc.textContent = 'Menampilkan ' + allCases.length + ' perkara dari ' + lastSourceLabel + '.';
+      promoBtnText.textContent = 'Atur Koneksi API';
     } else {
-      dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+      dot.className = 'w-2 h-2 rounded-full bg-amber-500';
       txt.textContent = 'Mode Preview Lokal';
-      btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/40 hover:bg-amber-500/30 transition-colors cursor-pointer';
-      banner.classList.remove('hidden');
-      badge.textContent = 'Sumber: Data Bawaan 2026 (' + allCases.length + ' Perkara)';
-      latTxt.textContent = 'Mode Preview Lokal — hubungkan URL GAS untuk database Google Sheets';
+      btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer';
+      latTxt.textContent = 'Mode Preview Lokal (64 data 2026) — hubungkan URL GAS untuk database Google Sheets';
+      footerInfo.textContent = 'Mode Preview Lokal • Google Sheets REST API v2.0';
+
+      promoDot.className = 'w-2 h-2 rounded-full bg-amber-300';
+      promoTitle.textContent = 'Hubungkan Google Sheets';
+      promoDesc.textContent = 'Sambungkan URL Web App GAS untuk simpan permanen, CRUD Admin, & sinkronisasi Excel.';
+      promoBtnText.textContent = 'Atur Koneksi API';
     }
 
-    if (isPreviewOverride) resetBtn.classList.remove('hidden');
-    else resetBtn.classList.add('hidden');
+    resetBtn.classList.toggle('hidden', !isPreviewOverride);
   }
 
   function updateAuthUI() {
     var logged = isAdmin();
     var user = window.API.getUser();
 
-    document.getElementById('btnOpenLogin').classList.toggle('hidden', logged);
-    document.getElementById('adminToolbar').classList.toggle('hidden', !logged);
-    document.getElementById('btnAddCaseTable').classList.toggle('hidden', !logged);
-    document.getElementById('thAdminActions').classList.toggle('hidden', !logged);
+    var avatarEl = document.getElementById('profileAvatar');
+    var nameEl = document.getElementById('profileName');
+    var roleEl = document.getElementById('profileRole');
+    var ddTitle = document.getElementById('ddTitle');
+    var ddSub = document.getElementById('ddSub');
+    var greeting = document.getElementById('greetingHeading');
 
     if (logged && user) {
-      document.getElementById('adminNameBadge').textContent = user.username || 'Admin';
-      document.getElementById('adminModalSubtitle').textContent = 'Masuk sebagai ' + (user.nama || user.username) + ' (' + user.username + ')';
+      var displayName = user.nama || user.username || 'Administrator';
+      avatarEl.textContent = initialsOf(displayName);
+      avatarEl.className = 'w-8 h-8 rounded-full bg-[#0FA4A4] text-white text-xs font-bold flex items-center justify-center shrink-0';
+      nameEl.textContent = displayName;
+      roleEl.textContent = 'Admin PTUN.PLG';
+      ddTitle.textContent = displayName;
+      ddSub.textContent = 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
+      greeting.textContent = 'Selamat datang, ' + displayName;
+      document.getElementById('adminModalSubtitle').textContent = 'Masuk sebagai ' + displayName + ' (' + user.username + ')';
     } else {
+      avatarEl.textContent = 'PB';
+      avatarEl.className = 'w-8 h-8 rounded-full bg-[#0B1F3A] text-white text-xs font-bold flex items-center justify-center shrink-0';
+      nameEl.textContent = 'Mode Publik';
+      roleEl.textContent = 'Login Admin';
+      ddTitle.textContent = 'Akses Publik / Pimpinan';
+      ddSub.textContent = 'Masuk sebagai Admin untuk CRUD';
+      greeting.textContent = 'Dashboard Kertas Kerja Perkara';
       document.getElementById('adminModalSubtitle').textContent = 'Hubungkan Google Apps Script REST API';
     }
+
+    document.getElementById('ddLogin').classList.toggle('hidden', logged);
+    document.getElementById('ddLogout').classList.toggle('hidden', !logged);
+    document.getElementById('btnAddCaseTable').classList.toggle('hidden', !logged);
+    document.getElementById('thAdminActions').classList.toggle('hidden', !logged);
 
     document.querySelectorAll('.admin-only-tab').forEach(function (el) {
       el.classList.toggle('hidden', !logged);
     });
-    renderTable();
+
+    if (activeView === 'cases') renderTable();
+    if (activeView === 'audit') renderAuditWorkspace();
   }
 
   // =========================================================================
-  // MUAT DATA DARI SERVER / FALLBACK
+  // MUAT DATA & FILTER TAHUN
   // =========================================================================
   function loadData(opts) {
     var o = opts || {};
@@ -323,7 +440,7 @@
         if (o.resetOverride) isPreviewOverride = false;
         lastSyncText = data.lastSync || '';
         populateYearSelectors();
-        refreshDashboard();
+        refreshAllViews();
         updateConnectionUI();
       })
       .catch(function (err) {
@@ -331,7 +448,7 @@
         if (allCases.length === 0) {
           allCases = (window.SEED_FALLBACK_CASES || []).slice();
           populateYearSelectors();
-          refreshDashboard();
+          refreshAllViews();
         }
         updateConnectionUI();
       });
@@ -354,298 +471,287 @@
     activeYearFilter = yf.value;
 
     var tf = document.getElementById('trendYearSelect');
-    if (years.indexOf(Number(activeTrendYear)) === -1) {
-      activeTrendYear = years[0];
-    }
-    tf.innerHTML = years.map(function (y) {
-      return '<option value="' + y + '">' + y + '</option>';
-    }).join('');
+    if (years.indexOf(Number(activeTrendYear)) === -1) activeTrendYear = years[0];
+    tf.innerHTML = years.map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join('');
     tf.value = String(activeTrendYear);
+  }
 
-    var titleYear = activeYearFilter === 'ALL' ? activeTrendYear : activeYearFilter;
-    document.getElementById('monthlyTrendTitle').textContent = 'Tren Perkara Masuk Bulanan Tahun ' + titleYear + ' (Jan–Des)';
-    document.getElementById('monthlyTrendSubtitle').textContent = 'Berdasarkan tanggal pendaftaran/akta upaya hukum di tahun ' + titleYear;
+  function refreshAllViews() {
+    var fullYearMetrics = window.Analytics.computeMetrics(getCasesForYearFilter(), activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter));
+
+    // Sidebar counts & notification bell (selalu tampilkan angka penuh periode aktif)
+    document.getElementById('navBadgeBanding').textContent = fullYearMetrics.byStage.Banding.total;
+    document.getElementById('navBadgeKasasi').textContent = fullYearMetrics.byStage.Kasasi.total;
+    document.getElementById('navBadgePK').textContent = fullYearMetrics.byStage.PK.total;
+    document.getElementById('navBadgeEksekusi').textContent = fullYearMetrics.byStage.Eksekusi.total;
+    document.getElementById('navBadgeAll').textContent = fullYearMetrics.total;
+
+    var alertTotal = fullYearMetrics.actionItems.length;
+    document.getElementById('navBadgeQc').textContent = alertTotal;
+    var bellBadge = document.getElementById('bellBadgeCount');
+    bellBadge.textContent = alertTotal;
+    bellBadge.classList.toggle('hidden', alertTotal === 0);
+
+    document.getElementById('tabCountALL').textContent = fullYearMetrics.total;
+    document.getElementById('tabCountBanding').textContent = fullYearMetrics.byStage.Banding.total;
+    document.getElementById('tabCountKasasi').textContent = fullYearMetrics.byStage.Kasasi.total;
+    document.getElementById('tabCountPK').textContent = fullYearMetrics.byStage.PK.total;
+    document.getElementById('tabCountEksekusi').textContent = fullYearMetrics.byStage.Eksekusi.total;
+
+    if (activeView === 'dashboard') refreshDashboard();
+    else if (activeView === 'cases') renderTable();
+    else if (activeView === 'qc') renderQcWorkspace();
   }
 
   // =========================================================================
-  // RENDER KPI, STAGE CARDS & INSIGHTS/QC DINAMIS
+  // RENDER VIEW 1: DASHBOARD UTAMA (GAYA REFERENSI)
   // =========================================================================
-  function renderKPIs(metrics) {
-    document.getElementById('kpiTotal').textContent = metrics.total;
-    document.getElementById('kpiSelesai').textContent = metrics.selesai;
-    document.getElementById('kpiSelesaiPct').textContent = formatNumberID(metrics.pctSelesai, 1) + '%';
-    document.getElementById('kpiSelesaiBar').style.width = metrics.pctSelesai + '%';
+  function refreshDashboard() {
+    var scoped = getDashboardScopedCases();
+    var trendY = activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter);
+    var m = window.Analytics.computeMetrics(scoped, trendY);
 
-    document.getElementById('kpiProses').textContent = metrics.proses;
-    document.getElementById('kpiProsesPct').textContent = formatNumberID(metrics.pctProses, 1) + '%';
-    document.getElementById('kpiProsesBar').style.width = metrics.pctProses + '%';
+    // 1. 4 Kartu KPI + Ring Gauge
+    document.getElementById('kpiTotal').textContent = m.total;
+    document.getElementById('kpiTotalSub').textContent =
+      m.byStage.Banding.total + ' Bnd • ' + m.byStage.Kasasi.total + ' Kas • ' + m.byStage.PK.total + ' PK • ' + m.byStage.Eksekusi.total + ' Eks';
 
-    var container = document.getElementById('stageCardsContainer');
-    container.innerHTML = window.Analytics.STAGES.map(function (st) {
-      var m = metrics.byStage[st];
-      var meta = STAGE_META[st];
-      var isActive = activeStageFilter === st;
-      var activeCls = isActive
-        ? 'ring-2 ring-navy-900 border-navy-900 shadow-md'
-        : 'border-slate-200/80 hover:border-slate-300 hover:shadow-md shadow-sm';
-      var durHtml = st === 'Eksekusi'
-        ? '<div class="flex items-center justify-between text-[11px] text-slate-500 pt-2.5 mt-2.5 border-t border-slate-100">' +
-            '<span>' + escapeHtml(m.extraNote || 'Eksekusi') + '</span>' +
-            '<span class="font-semibold text-navy-900">Rata-rata ' + formatNumberID(m.avgKirim, 1) + ' hr</span>' +
-          '</div>'
-        : '<div class="grid grid-cols-2 gap-2 pt-2.5 mt-2.5 border-t border-slate-100 text-[11px]">' +
-            '<div><span class="text-slate-400 block">Kirim Berkas</span><span class="font-bold text-navy-900">' + formatNumberID(m.avgKirim, 1) + ' hari</span></div>' +
-            '<div><span class="text-slate-400 block">Rata-rata Putus</span><span class="font-bold text-navy-900">' + formatNumberID(m.avgPutus, 1) + ' hari</span></div>' +
-          '</div>';
+    document.getElementById('kpiProses').textContent = m.proses;
+    document.getElementById('kpiProsesSub').textContent = formatNumberID(m.pctProses, 1) + '% aktif berjalan';
 
-      return '<button type="button" data-card-stage="' + st + '" class="stage-card text-left bg-white rounded-2xl p-4 border transition-all duration-200 cursor-pointer print-break-inside ' + activeCls + '">' +
-        '<div class="flex items-center justify-between mb-2">' +
-          '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold ' + meta.bgLight + ' ' + meta.textDark + '">' +
-            '<i data-lucide="' + meta.icon + '" class="w-3.5 h-3.5"></i>' +
-            escapeHtml(meta.shortLabel) +
-          '</span>' +
-          '<span class="text-xs font-bold text-emerald-600">' + formatNumberID(m.pctSelesai, 1) + '%</span>' +
-        '</div>' +
-        '<div class="flex items-baseline gap-1.5">' +
-          '<span class="text-2xl font-extrabold text-navy-900">' + m.total + '</span>' +
-          '<span class="text-xs text-slate-500">Perkara</span>' +
-        '</div>' +
-        '<div class="flex items-center gap-2 mt-1.5 text-[11px]">' +
-          '<span class="text-emerald-700 font-semibold">' + m.selesai + ' ' + (st === 'Eksekusi' ? 'Selesai' : 'Putus') + '</span>' +
-          '<span class="text-slate-300">&bull;</span>' +
-          '<span class="text-amber-600 font-semibold">' + m.proses + ' Proses</span>' +
-        '</div>' +
-        durHtml +
-      '</button>';
-    }).join('');
+    document.getElementById('kpiSelesai').textContent = m.selesai;
+    document.getElementById('kpiSelesaiSub').textContent = 'Rata-rata putus ' + formatNumberID(m.overallAvgPutus, 1) + ' hr';
 
-    document.getElementById('tabCountALL').textContent = metrics.total;
-    document.getElementById('tabCountBanding').textContent = metrics.byStage.Banding.total;
-    document.getElementById('tabCountKasasi').textContent = metrics.byStage.Kasasi.total;
-    document.getElementById('tabCountPK').textContent = metrics.byStage.PK.total;
-    document.getElementById('tabCountEksekusi').textContent = metrics.byStage.Eksekusi.total;
+    document.getElementById('kpiRatePct').textContent = formatNumberID(m.pctSelesai, 1) + '%';
+    document.getElementById('kpiRateSub').textContent = m.selesai + ' / ' + m.total + ' Perkara';
 
-    // Insight 1: Keterkaitan lintas tahapan dinamis
-    var linksList = document.getElementById('insightLinksList');
-    var bTotal = metrics.byStage.Banding.total;
-    var b2kPct = bTotal ? (metrics.bandingToKasasiCount / bTotal) * 100 : 0;
-    var liHtml = '<li class="flex items-start gap-2">' +
-      '<span class="mt-1 w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0"></span>' +
-      '<span><strong class="text-navy-900">' + metrics.bandingToKasasiCount + ' dari ' + bTotal + ' perkara Banding (' + formatNumberID(b2kPct, 1) + '%)</strong> berlanjut ke tingkat <strong class="text-purple-700">Kasasi</strong>.</span>' +
-    '</li>';
-    if (metrics.parallelLinks.length > 0) {
-      metrics.parallelLinks.slice(0, 4).forEach(function (pl) {
-        var stText = pl.stages.join(' &amp; ');
-        liHtml += '<li class="flex items-start gap-2">' +
-          '<span class="mt-1 w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0"></span>' +
-          '<span><button type="button" data-open-no="' + escapeHtml(pl.noPerkara) + '" data-open-stage="' + escapeHtml(pl.stages[0]) + '" class="font-bold text-navy-900 hover:text-blue-600 underline decoration-dotted cursor-pointer">' + escapeHtml(pl.noPerkara) + '</button> tercatat paralel di tahapan <strong>' + stText + '</strong>.</span>' +
-        '</li>';
-      });
-    } else {
-      liHtml += '<li class="flex items-start gap-2"><span class="mt-1 w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0"></span><span>Tidak ada perkara paralel lintas PK/Eksekusi pada filter aktif.</span></li>';
-    }
-    linksList.innerHTML = liHtml;
+    var ringCirc = 2 * Math.PI * 24; // 150.796
+    var ringOffset = ringCirc * (1 - Math.min(100, Math.max(0, m.pctSelesai)) / 100);
+    document.getElementById('kpiRingArc').setAttribute('stroke-dashoffset', ringOffset.toFixed(1));
 
-    // Insight 2: Menunggu Berkas Kembali dinamis
-    var waitList = metrics.waitingReturn;
-    var waitText = document.getElementById('insightWaitingText');
-    var waitBadges = document.getElementById('insightWaitingBadges');
-    if (waitList.length === 0) {
-      waitText.innerHTML = 'Seluruh perkara yang sudah putus telah menerima kembali berkas atau diberitahukan.';
-      waitBadges.innerHTML = '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Aman — 0 Tertunda</span>';
-    } else {
-      var kasCount = metrics.waitingKasasi.length;
-      var infoLabel = kasCount === waitList.length ? kasCount + ' Perkara Kasasi' : waitList.length + ' Perkara (' + kasCount + ' Kasasi)';
-      waitText.innerHTML = '<strong class="text-navy-900">' + escapeHtml(infoLabel) + '</strong> sudah diputus namun belum tercatat tanggal terima berkas kembali / pemberitahuan:';
-      waitBadges.innerHTML = waitList.map(function (c) {
-        var shortNo = String(c.noPerkara).replace('/PTUN.PLG', '');
-        return '<button type="button" data-open-id="' + escapeHtml(c.id) + '" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-colors cursor-pointer" title="' + escapeHtml(c.stage + ' — ' + c.noPerkara) + '">' + escapeHtml(shortNo) + '</button>';
-      }).join('');
-    }
+    // 2. 5-Chevron Pipeline Tahapan Perkara
+    renderPipelineBoard(m);
 
-    // Insight 3: Temuan Audit QC dinamis
-    var qcFindings = metrics.qcFindings;
-    var qcBadge = document.getElementById('qcCountBadge');
-    var qcList = document.getElementById('insightQcList');
-    qcBadge.textContent = qcFindings.length;
-    if (qcFindings.length === 0) {
-      qcBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
-      qcList.innerHTML = '<li class="text-emerald-700 font-medium">Tidak ditemukan anomali nomor urut atau kronologi tanggal. Data bersih!</li>';
-    } else {
-      qcBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200';
-      qcList.innerHTML = qcFindings.map(function (f, i) {
-        var lbl = String.fromCharCode(97 + (i % 26));
-        return '<li class="flex items-start gap-2">' +
-          '<span class="font-bold text-rose-600 shrink-0">(' + lbl + ')</span>' +
-          '<button type="button" data-open-id="' + escapeHtml(f.caseId) + '" class="text-left hover:text-rose-700 transition-colors cursor-pointer">' +
-            '<span class="font-semibold text-navy-900">' + escapeHtml(f.title) + ':</span> ' + escapeHtml(f.message) +
-          '</button>' +
-        '</li>';
-      }).join('');
-    }
+    // 3. Progres Penyelesaian (Semicircle Gauge + Mini Monthly Bar)
+    document.getElementById('progTotal').textContent = m.total + ' Perkara';
+    document.getElementById('progSelesai').textContent = m.selesai + ' Perkara';
+    document.getElementById('progProses').textContent = m.proses + ' Perkara';
+    document.getElementById('semiGaugeText').textContent = Math.round(m.pctSelesai) + '%';
+
+    var semiLen = Math.PI * 80; // 251.327
+    var semiOffset = semiLen * (1 - Math.min(100, Math.max(0, m.pctSelesai)) / 100);
+    document.getElementById('semiGaugeArc').setAttribute('stroke-dashoffset', semiOffset.toFixed(1));
+
+    document.getElementById('miniMonthlyLabel').textContent = 'Masuk per Bulan (' + trendY + ')';
+    document.getElementById('miniMonthlyPeak').textContent = m.peakMonth.count > 0 ? ('Puncak: ' + m.peakMonth.label + ' (' + m.peakMonth.count + ')') : '-';
+    renderMiniMonthlyChart(m);
+
+    // 4. Komposisi Perkara (Doughnut + Legend + Rasio Banding->Kasasi)
+    renderDoughnutWidget(m);
+    var bTot = m.byStage.Banding.total;
+    var b2kPct = bTot ? (m.bandingToKasasiCount / bTot) * 100 : 0;
+    document.getElementById('ratioB2kVal').textContent = formatNumberID(b2kPct, 1) + '%';
+    document.getElementById('ratioB2kSub').textContent = m.bandingToKasasiCount + ' dari ' + bTot + ' Banding';
+
+    // 5. Kinerja & Durasi Tahapan (Leaderboard)
+    renderStageLeaderboard(m);
+
+    // 6. Tindak Lanjut & Audit QC (Reminders)
+    renderRemindersWidget(m);
+
+    // 7. Aktivitas & Perkara Terbaru (Horizontal 5-node Timeline)
+    renderRecentTimeline(m);
+
+    // 8. Tren & Rata-Rata Durasi (Dashed Teal Area Chart)
+    document.getElementById('areaYearBadge').textContent = String(trendY);
+    document.getElementById('trendAvgPutus').textContent = formatNumberID(m.overallAvgPutus, 1) + ' hr';
+    document.getElementById('trendAvgKirim').textContent = formatNumberID(m.overallAvgKirim, 1) + ' hr';
+    document.getElementById('trendPeakLabel').textContent = m.peakMonth.count > 0 ? (m.peakMonth.label + ' (' + m.peakMonth.count + ')') : '-';
+    renderAreaTrendChart(m);
 
     refreshIcons();
   }
 
-  // =========================================================================
-  // GRAFIK CHART.JS
-  // =========================================================================
-  function renderCharts(metrics) {
-    if (typeof Chart === 'undefined') return;
-    var stages = window.Analytics.STAGES;
+  function renderPipelineBoard(m) {
+    var board = document.getElementById('pipelineBoard');
+    var columns = [
+      {
+        title: 'Banding',
+        bg: '#0FA4A4',
+        mono: 'BN',
+        count: m.byStage.Banding.total,
+        sub: m.byStage.Banding.selesai + ' Putus • ' + m.byStage.Banding.proses + ' Proses',
+        items: m.byStage.Banding.items.slice().reverse(),
+        jumpView: 'cases',
+        jumpStage: 'Banding',
+        cls: 'first',
+      },
+      {
+        title: 'Kasasi',
+        bg: '#2E7CF6',
+        mono: 'KS',
+        count: m.byStage.Kasasi.total,
+        sub: m.byStage.Kasasi.selesai + ' Putus • ' + m.byStage.Kasasi.proses + ' Proses',
+        items: m.byStage.Kasasi.items.slice().reverse(),
+        jumpView: 'cases',
+        jumpStage: 'Kasasi',
+        cls: '',
+      },
+      {
+        title: 'PK',
+        bg: '#0D2B52',
+        mono: 'PK',
+        count: m.byStage.PK.total,
+        sub: m.byStage.PK.selesai + ' Putus • ' + m.byStage.PK.proses + ' Proses',
+        items: m.byStage.PK.items.slice().reverse(),
+        jumpView: 'cases',
+        jumpStage: 'PK',
+        cls: '',
+      },
+      {
+        title: 'Tunggu Berkas',
+        bg: '#F05A4A',
+        mono: 'MB',
+        count: m.waitingReturn.length,
+        sub: m.waitingReturn.length > 0 ? 'Putus • Tunggu Kembali' : 'Semua Sudah Kembali',
+        items: m.waitingReturn,
+        jumpView: 'qc',
+        jumpStage: '',
+        cls: '',
+      },
+      {
+        title: 'Eksekusi',
+        bg: '#0D9488',
+        mono: 'EK',
+        count: m.byStage.Eksekusi.total,
+        sub: m.byStage.Eksekusi.selesai + ' Selesai • ' + m.byStage.Eksekusi.proses + ' Proses',
+        items: m.byStage.Eksekusi.items.slice().reverse(),
+        jumpView: 'cases',
+        jumpStage: 'Eksekusi',
+        cls: 'last',
+      },
+    ];
 
-    // 1. Stacked Bar
-    var ctxStacked = document.getElementById('chartStackedBar').getContext('2d');
-    if (chartStackedBar) chartStackedBar.destroy();
-    chartStackedBar = new Chart(ctxStacked, {
-      type: 'bar',
-      data: {
-        labels: stages,
-        datasets: [
-          {
-            label: 'Putus / Selesai',
-            data: stages.map(function (s) { return metrics.byStage[s].selesai; }),
-            backgroundColor: '#059669',
-            borderRadius: 6,
-            barPercentage: 0.55,
-          },
-          {
-            label: 'Dalam Proses',
-            data: stages.map(function (s) { return metrics.byStage[s].proses; }),
-            backgroundColor: '#D97706',
-            borderRadius: 6,
-            barPercentage: 0.55,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom', labels: { usePointStyle: true, padding: 14, font: { family: 'Inter', size: 11 } } },
-        },
-        scales: {
-          x: { stacked: true, grid: { display: false }, ticks: { font: { family: 'Inter', size: 11, weight: '600' } } },
-          y: { stacked: true, beginAtZero: true, grid: { color: '#F1F5F9' }, ticks: { stepSize: 5, font: { family: 'Inter', size: 11 } } },
-        },
-      },
+    board.innerHTML = columns.map(function (col) {
+      var top3 = col.items.slice(0, 3);
+      var rem = Math.max(0, col.items.length - 3);
+      var cardsHtml = top3.length > 0
+        ? top3.map(function (c) {
+            var shortNo = String(c.noPerkara || '').replace('/PTUN.PLG', '');
+            return '<button type="button" data-open-id="' + escapeHtml(c.id) + '" class="w-full text-left p-1.5 rounded-xl hover:bg-[#F4F7FA] border border-transparent hover:border-[#E6ECF2] transition-all flex items-center gap-2 cursor-pointer group">' +
+              '<span class="w-6 h-6 rounded-full text-white text-[9.5px] font-bold flex items-center justify-center shrink-0" style="background-color:' + col.bg + '">' + col.mono + '</span>' +
+              '<div class="min-w-0 flex-1">' +
+                '<p class="text-[11px] font-bold text-[#10203A] truncate group-hover:text-[#0FA4A4]">' + escapeHtml(shortNo) + '</p>' +
+                '<p class="text-[10px] text-slate-500 truncate">' + escapeHtml(c.pemohon) + '</p>' +
+              '</div>' +
+            '</button>';
+          }).join('')
+        : '<p class="text-[11px] text-slate-400 px-2 py-4 text-center">Tidak ada perkara</p>';
+
+      var moreBtn = rem > 0
+        ? '<button type="button" data-jump-view="' + col.jumpView + '" data-jump-stage="' + col.jumpStage + '" class="no-print text-[10.5px] font-semibold text-slate-500 hover:text-[#0FA4A4] px-1.5 pt-1 text-left cursor-pointer">+' + rem + ' lainnya</button>'
+        : '';
+
+      return '<div class="flex flex-col min-w-0">' +
+        '<button type="button" data-jump-view="' + col.jumpView + '" data-jump-stage="' + col.jumpStage + '" class="pipeline-chevron ' + col.cls + ' text-left cursor-pointer" style="background-color:' + col.bg + '">' +
+          '<p class="text-[11.5px] font-bold leading-tight truncate">' + escapeHtml(col.title) + '</p>' +
+          '<p class="text-[10px] text-white/85 mt-0.5 tabular-nums">' + col.count + ' Perkara</p>' +
+        '</button>' +
+        '<div class="px-1.5 py-1.5 mt-1.5 mb-1 rounded-lg bg-[#F8FAFC] border border-[#E6ECF2] text-[10px] font-semibold text-[#10203A] truncate" title="' + escapeHtml(col.sub) + '">' +
+          escapeHtml(col.sub) +
+        '</div>' +
+        '<div class="space-y-1 flex-1">' + cardsHtml + '</div>' +
+        moreBtn +
+      '</div>';
+    }).join('');
+  }
+
+  function renderMiniMonthlyChart(m) {
+    if (typeof Chart === 'undefined') return;
+    var canvas = document.getElementById('chartMiniMonthly');
+    if (!canvas) return;
+    if (chartMiniMonthly) chartMiniMonthly.destroy();
+
+    var vals = m.monthlyTotal;
+    var maxV = Math.max.apply(null, vals.concat([1]));
+    var colors = vals.map(function (v, idx) {
+      if (v === 0) return '#E8EEF5';
+      if (idx === m.peakMonth.monthIndex) return '#0B6F78';
+      return v >= maxV * 0.6 ? '#0FA4A4' : '#5FD0CB';
     });
 
-    // 2. Doughnut
-    renderDoughnutChart(metrics);
-
-    // 3. Monthly Trend
-    var ctxMonthly = document.getElementById('chartMonthlyTrend').getContext('2d');
-    if (chartMonthlyTrend) chartMonthlyTrend.destroy();
-    chartMonthlyTrend = new Chart(ctxMonthly, {
+    chartMiniMonthly = new Chart(canvas.getContext('2d'), {
       type: 'bar',
       data: {
         labels: MONTHS_ID,
-        datasets: [
-          { label: 'Banding', data: metrics.monthly.Banding, backgroundColor: '#2563EB', borderRadius: 4 },
-          { label: 'Kasasi', data: metrics.monthly.Kasasi, backgroundColor: '#7C3AED', borderRadius: 4 },
-          { label: 'PK', data: metrics.monthly.PK, backgroundColor: '#D97706', borderRadius: 4 },
-          { label: 'Eksekusi', data: metrics.monthly.Eksekusi, backgroundColor: '#059669', borderRadius: 4 },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom', labels: { usePointStyle: true, padding: 14, font: { family: 'Inter', size: 11 } } },
-          tooltip: {
-            mode: 'index',
-            intersect: false,
-            callbacks: {
-              footer: function (items) {
-                var sum = items.reduce(function (a, i) { return a + i.parsed.y; }, 0);
-                return 'Total Masuk: ' + sum + ' Perkara';
-              },
-            },
-          },
-        },
-        scales: {
-          x: { stacked: true, grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 } } },
-          y: { stacked: true, beginAtZero: true, grid: { color: '#F1F5F9' }, ticks: { stepSize: 2, font: { family: 'Inter', size: 11 } } },
-        },
-      },
-    });
-
-    // 4. Duration Horizontal Bar
-    var ctxDur = document.getElementById('chartDuration').getContext('2d');
-    if (chartDuration) chartDuration.destroy();
-    chartDuration = new Chart(ctxDur, {
-      type: 'bar',
-      data: {
-        labels: stages,
-        datasets: [
-          {
-            label: 'Kirim Berkas / Penetapan (Hari)',
-            data: stages.map(function (s) { return Number(metrics.byStage[s].avgKirim.toFixed(1)); }),
-            backgroundColor: '#2563EB',
-            borderRadius: 6,
-          },
-          {
-            label: 'Total s.d. Putus (Hari)',
-            data: stages.map(function (s) { return Number(metrics.byStage[s].avgPutus.toFixed(1)); }),
-            backgroundColor: '#0F172A',
-            borderRadius: 6,
-          },
-        ],
-      },
-      options: {
-        indexAxis: 'y',
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom', labels: { usePointStyle: true, padding: 14, font: { family: 'Inter', size: 11 } } },
-        },
-        scales: {
-          x: { beginAtZero: true, grid: { color: '#F1F5F9' }, ticks: { font: { family: 'Inter', size: 11 } } },
-          y: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11, weight: '600' } } },
-        },
-      },
-    });
-  }
-
-  function renderDoughnutChart(metrics) {
-    if (typeof Chart === 'undefined') return;
-    var ctxDoughnut = document.getElementById('chartDoughnut').getContext('2d');
-    if (chartDoughnut) chartDoughnut.destroy();
-
-    var isStatus = doughnutMode === 'status';
-    var labels = isStatus ? ['Putus / Selesai', 'Dalam Proses'] : window.Analytics.STAGES;
-    var values = isStatus
-      ? [metrics.selesai, metrics.proses]
-      : window.Analytics.STAGES.map(function (s) { return metrics.byStage[s].total; });
-    var bgColors = isStatus
-      ? ['#059669', '#D97706']
-      : ['#2563EB', '#7C3AED', '#D97706', '#059669'];
-
-    chartDoughnut = new Chart(ctxDoughnut, {
-      type: 'doughnut',
-      data: {
-        labels: labels,
         datasets: [{
-          data: values,
-          backgroundColor: bgColors,
-          borderWidth: 2,
-          borderColor: '#FFFFFF',
-          hoverOffset: 6,
+          label: 'Perkara Masuk',
+          data: vals,
+          backgroundColor: colors,
+          borderRadius: 4,
+          barPercentage: 0.68,
         }],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        cutout: '64%',
         plugins: {
-          legend: { position: 'bottom', labels: { usePointStyle: true, padding: 14, font: { family: 'Inter', size: 11 } } },
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) { return ' ' + ctx.parsed.y + ' Perkara'; },
+            },
+          },
+        },
+        scales: {
+          x: { grid: { display: false }, border: { display: false }, ticks: { font: { family: 'Inter', size: 9.5 }, color: '#64748B' } },
+          y: { beginAtZero: true, grid: { color: '#F1F5F9' }, border: { display: false }, ticks: { maxTicksLimit: 4, font: { family: 'Inter', size: 9.5 }, color: '#94A3B8' } },
+        },
+      },
+    });
+  }
+
+  function renderDoughnutWidget(m) {
+    if (typeof Chart === 'undefined') return;
+    var canvas = document.getElementById('chartDoughnut');
+    if (!canvas) return;
+    if (chartDoughnut) chartDoughnut.destroy();
+
+    var isStage = doughnutMode === 'stage';
+    var labels = isStage ? ['Banding', 'Kasasi', 'PK', 'Eksekusi'] : ['Putus / Selesai', 'Dalam Proses'];
+    var values = isStage
+      ? [m.byStage.Banding.total, m.byStage.Kasasi.total, m.byStage.PK.total, m.byStage.Eksekusi.total]
+      : [m.selesai, m.proses];
+    var colors = isStage
+      ? ['#0FA4A4', '#2E7CF6', '#F05A4A', '#0D2B52']
+      : ['#0FA4A4', '#F05A4A'];
+
+    document.getElementById('doughnutCenterVal').textContent = m.total;
+    document.getElementById('doughnutCenterLbl').textContent = 'Total Perkara';
+
+    chartDoughnut = new Chart(canvas.getContext('2d'), {
+      type: 'doughnut',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: values,
+          backgroundColor: colors,
+          borderWidth: 2,
+          borderColor: '#FFFFFF',
+          hoverOffset: 4,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '69%',
+        plugins: {
+          legend: { display: false },
           tooltip: {
             callbacks: {
               label: function (ctx) {
                 var val = ctx.parsed;
-                var total = ctx.dataset.data.reduce(function (a, b) { return a + b; }, 0);
-                var pct = total ? ((val / total) * 100).toFixed(1).replace('.', ',') : '0,0';
+                var pct = m.total ? ((val / m.total) * 100).toFixed(1).replace('.', ',') : '0,0';
                 return ' ' + ctx.label + ': ' + val + ' (' + pct + '%)';
               },
             },
@@ -653,10 +759,181 @@
         },
       },
     });
+
+    var legendEl = document.getElementById('doughnutCustomLegend');
+    legendEl.innerHTML = labels.map(function (lbl, i) {
+      var v = values[i];
+      var pct = m.total ? formatNumberID((v / m.total) * 100, 1) : '0,0';
+      return '<div class="flex items-center justify-between gap-2">' +
+        '<span class="flex items-center gap-2 min-w-0">' +
+          '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:' + colors[i] + '"></span>' +
+          '<span class="text-slate-600 truncate font-medium">' + escapeHtml(lbl) + '</span>' +
+        '</span>' +
+        '<span class="font-bold text-[#10203A] whitespace-nowrap tabular-nums">' + v + ' <span class="text-[10.5px] font-medium text-slate-400">(' + pct + '%)</span></span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderStageLeaderboard(m) {
+    var container = document.getElementById('stageLeaderboard');
+    var rows = window.Analytics.STAGES.map(function (st) {
+      var stM = m.byStage[st];
+      var meta = STAGE_META[st];
+      var durVal = st === 'Eksekusi' ? stM.avgKirim : stM.avgPutus;
+      var pct = Math.round(stM.pctSelesai);
+      return '<button type="button" data-jump-view="cases" data-jump-stage="' + st + '" class="w-full text-left group cursor-pointer">' +
+        '<div class="flex items-center gap-3">' +
+          '<div class="w-8 h-8 rounded-full text-white flex items-center justify-center shrink-0 shadow-xs" style="background-color:' + meta.color + '">' +
+            '<i data-lucide="' + meta.icon + '" class="w-4 h-4"></i>' +
+          '</div>' +
+          '<div class="flex-1 min-w-0">' +
+            '<div class="flex items-center justify-between gap-2 text-xs mb-1">' +
+              '<span class="font-bold text-[#10203A] group-hover:text-[#0FA4A4] truncate">' + escapeHtml(meta.shortLabel) + ' <span class="font-normal text-slate-400">(' + stM.selesai + '/' + stM.total + ')</span></span>' +
+              '<span class="font-semibold text-slate-600 tabular-nums shrink-0">' + formatNumberID(durVal, 1) + ' hr</span>' +
+            '</div>' +
+            '<div class="flex items-center gap-2.5">' +
+              '<div class="flex-1 h-2 rounded-full bg-[#EDF2F7] overflow-hidden">' +
+                '<div class="h-full rounded-full transition-all duration-500" style="width:' + pct + '%;background-color:' + meta.color + '"></div>' +
+              '</div>' +
+              '<span class="text-[11px] font-bold text-[#10203A] w-9 text-right tabular-nums">' + pct + '%</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</button>';
+    });
+
+    // Baris ke-5: paralel lintas tahapan jika ada
+    if (m.parallelLinks.length > 0) {
+      var pl = m.parallelLinks[0];
+      rows.push(
+        '<div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">' +
+          '<span class="text-slate-500 flex items-center gap-1.5"><i data-lucide="git-branch" class="w-3.5 h-3.5 text-[#0FA4A4]"></i>Paralel ' + escapeHtml(pl.stages.join(' & ')) + ':</span>' +
+          '<button type="button" data-open-no="' + escapeHtml(pl.noPerkara) + '" data-open-stage="' + escapeHtml(pl.stages[0]) + '" class="font-bold text-[#0FA4A4] hover:underline cursor-pointer">' + escapeHtml(pl.noPerkara) + '</button>' +
+        '</div>'
+      );
+    }
+
+    container.innerHTML = rows.join('');
+  }
+
+  function renderRemindersWidget(m) {
+    var list = document.getElementById('remindersList');
+    var badge = document.getElementById('remindersBadge');
+    var items = m.actionItems;
+    badge.textContent = items.length;
+
+    if (items.length === 0) {
+      badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
+      list.innerHTML = '<div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-800 text-center font-medium">Semua berkas &amp; pemeriksaan QC bersih (0 tindak lanjut).</div>';
+      return;
+    }
+
+    badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-50 text-[#F05A4A] border border-rose-200';
+    list.innerHTML = items.slice(0, 4).map(function (it) {
+      var isQc = it.kind === 'QC';
+      var tagCls = isQc ? 'text-[#F05A4A] bg-rose-50' : 'text-amber-700 bg-amber-50';
+      var iconBg = isQc ? '#F05A4A' : '#0FA4A4';
+      var iconName = isQc ? 'alert-triangle' : 'inbox';
+      var shortNo = String(it.noPerkara || '').replace('/PTUN.PLG', '');
+      return '<div data-open-id="' + escapeHtml(it.caseId) + '" class="flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[#F4F7FA] transition-colors cursor-pointer group">' +
+        '<div class="flex items-center gap-2.5 min-w-0">' +
+          '<span class="px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 w-14 text-center ' + tagCls + '">' + escapeHtml(it.tag) + '</span>' +
+          '<span class="w-7 h-7 rounded-full text-white flex items-center justify-center shrink-0" style="background-color:' + iconBg + '"><i data-lucide="' + iconName + '" class="w-3.5 h-3.5"></i></span>' +
+          '<div class="min-w-0">' +
+            '<p class="text-xs font-bold text-[#10203A] truncate group-hover:text-[#0FA4A4]">' + escapeHtml(shortNo) + '</p>' +
+            '<p class="text-[11px] text-slate-500 truncate">' + escapeHtml(it.subtitle) + '</p>' +
+          '</div>' +
+        '</div>' +
+        '<span class="w-7 h-7 rounded-lg bg-[#F4F7FA] group-hover:bg-[#EDFBFB] text-slate-500 group-hover:text-[#0FA4A4] flex items-center justify-center shrink-0">' +
+          '<i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>' +
+        '</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderRecentTimeline(m) {
+    var track = document.getElementById('recentTimelineTrack');
+    var acts = m.recentActivities;
+    if (acts.length === 0) {
+      track.innerHTML = '<p class="col-span-5 text-xs text-slate-400 text-center py-6">Belum ada data aktivitas perkara.</p>';
+      return;
+    }
+
+    var nodePalette = ['#0FA4A4', '#0D2B52', '#F05A4A', '#2E7CF6', '#0D9488'];
+    track.innerHTML = acts.map(function (a, idx) {
+      var bg = nodePalette[idx % nodePalette.length];
+      var meta = STAGE_META[a.stage] || STAGE_META.Banding;
+      var shortNo = String(a.noPerkara || '').replace('/PTUN.PLG', '');
+      return '<button type="button" data-open-id="' + escapeHtml(a.caseId) + '" class="relative z-10 flex sm:flex-col items-center sm:items-center gap-3 sm:gap-2 text-left sm:text-center p-2 rounded-xl hover:bg-[#F4F7FA] transition-colors cursor-pointer group">' +
+        '<span class="w-11 h-11 rounded-full text-white flex items-center justify-center shadow-sm ring-4 ring-white shrink-0" style="background-color:' + bg + '">' +
+          '<i data-lucide="' + meta.icon + '" class="w-4 h-4"></i>' +
+        '</span>' +
+        '<div class="min-w-0">' +
+          '<p class="text-xs font-bold text-[#10203A] group-hover:text-[#0FA4A4] truncate max-w-[140px]">' + escapeHtml(a.eventLabel) + '</p>' +
+          '<p class="text-[11px] font-medium text-slate-600 truncate max-w-[140px]">' + escapeHtml(shortNo) + '</p>' +
+          '<p class="text-[10.5px] text-slate-400 mt-0.5">' + escapeHtml(window.Analytics.formatDateID(a.date)) + '</p>' +
+        '</div>' +
+      '</button>';
+    }).join('');
+  }
+
+  function renderAreaTrendChart(m) {
+    if (typeof Chart === 'undefined') return;
+    var canvas = document.getElementById('chartAreaTrend');
+    if (!canvas) return;
+    if (chartAreaTrend) chartAreaTrend.destroy();
+
+    var ctx = canvas.getContext('2d');
+    var grad = ctx.createLinearGradient(0, 0, 0, 140);
+    grad.addColorStop(0, 'rgba(15, 164, 164, 0.25)');
+    grad.addColorStop(1, 'rgba(15, 164, 164, 0.01)');
+
+    // Tampilkan tren kumulatif atau bulanan per kuartal/bulan
+    var cumulative = [];
+    var acc = 0;
+    m.monthlyTotal.forEach(function (v) { acc += v; cumulative.push(acc); });
+
+    chartAreaTrend = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: MONTHS_ID,
+        datasets: [{
+          label: 'Akumulasi Masuk',
+          data: cumulative,
+          borderColor: '#0FA4A4',
+          backgroundColor: grad,
+          borderWidth: 2,
+          borderDash: [4, 3],
+          fill: true,
+          tension: 0.35,
+          pointRadius: 2.5,
+          pointHoverRadius: 5,
+          pointBackgroundColor: '#0FA4A4',
+          pointBorderColor: '#FFFFFF',
+          pointBorderWidth: 1.5,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (c) { return ' Kumulatif: ' + c.parsed.y + ' Perkara'; },
+            },
+          },
+        },
+        scales: {
+          x: { grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 6, font: { family: 'Inter', size: 9 }, color: '#64748B' } },
+          y: { beginAtZero: true, grid: { color: '#F1F5F9' }, border: { display: false }, ticks: { maxTicksLimit: 4, font: { family: 'Inter', size: 9 }, color: '#94A3B8' } },
+        },
+      },
+    });
   }
 
   // =========================================================================
-  // FILTER & TABEL DATA
+  // RENDER VIEW 2: TABEL EKSPLORASI PERKARA
   // =========================================================================
   function getFilteredCases() {
     var base = getCasesForYearFilter();
@@ -676,8 +953,8 @@
     document.querySelectorAll('.stage-tab').forEach(function (btn) {
       var st = btn.getAttribute('data-stage');
       btn.className = st === activeStageFilter
-        ? 'stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-navy-900 text-white shadow-sm'
-        : 'stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200';
+        ? 'stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#0B1F3A] text-white shadow-xs'
+        : 'stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200';
     });
   }
 
@@ -703,9 +980,9 @@
       var durPutus = window.Analytics.diffDays(c.daftar, c.putus);
       var durKirim = window.Analytics.diffDays(c.daftar, c.kirim);
       var durDisplay = durPutus !== null
-        ? '<span class="font-bold text-navy-900">' + durPutus + ' hr</span>'
+        ? '<span class="font-bold text-[#10203A] tabular-nums">' + durPutus + ' hr</span>'
         : durKirim !== null
-        ? '<span class="text-slate-500">' + durKirim + ' hr <span class="text-[10px]">(kirim)</span></span>'
+        ? '<span class="text-slate-500 tabular-nums">' + durKirim + ' hr <span class="text-[10px]">(kirim)</span></span>'
         : '<span class="text-slate-400">-</span>';
 
       var statusBadge = c.status === 'Putus / Selesai'
@@ -715,22 +992,22 @@
       var adminTd = showAdmin
         ? '<td class="py-2.5 px-2.5 text-center whitespace-nowrap no-print" data-stop-row="1">' +
             '<div class="inline-flex items-center gap-1">' +
-              '<button type="button" data-edit-id="' + escapeHtml(c.id) + '" class="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 cursor-pointer" title="Edit perkara"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>' +
-              '<button type="button" data-del-id="' + escapeHtml(c.id) + '" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer" title="Hapus perkara"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
+              '<button type="button" data-edit-id="' + escapeHtml(c.id) + '" class="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#2E7CF6] cursor-pointer" title="Edit perkara"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>' +
+              '<button type="button" data-del-id="' + escapeHtml(c.id) + '" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-[#F05A4A] cursor-pointer" title="Hapus perkara"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
             '</div>' +
           '</td>'
         : '';
 
-      return '<tr data-open-id="' + escapeHtml(c.id) + '" class="hover:bg-slate-50/90 transition-colors cursor-pointer group align-top">' +
-        '<td class="py-2.5 px-2.5 text-center text-slate-400 font-medium whitespace-nowrap">' + (idx + 1) + '</td>' +
+      return '<tr data-open-id="' + escapeHtml(c.id) + '" class="hover:bg-[#F4F7FA]/80 transition-colors cursor-pointer group align-top">' +
+        '<td class="py-2.5 px-3 text-center text-slate-400 font-medium whitespace-nowrap tabular-nums">' + (idx + 1) + '</td>' +
         '<td class="py-2.5 px-2.5 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold ' + meta.bgLight + ' ' + meta.textDark + '">' + escapeHtml(c.stage) + '</span></td>' +
-        '<td class="py-2.5 px-2.5 font-bold text-navy-900 break-words max-w-[160px] group-hover:text-blue-600 transition-colors">' + escapeHtml(c.noPerkara) + '</td>' +
-        '<td class="py-2.5 px-2.5 whitespace-normal break-words max-w-[190px] leading-snug" title="' + escapeHtml(c.pemohon) + '">' + escapeHtml(c.pemohon) + '</td>' +
-        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600">' + escapeHtml(window.Analytics.formatDateID(c.daftar)) + '</td>' +
-        '<td class="py-2.5 px-2.5 whitespace-normal break-words max-w-[150px] text-slate-600 font-medium leading-snug">' + escapeHtml(c.noUpaya || '-') + '</td>' +
-        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600">' + escapeHtml(window.Analytics.formatDateID(c.putus)) + '</td>' +
+        '<td class="py-2.5 px-2.5 font-bold text-[#10203A] break-words max-w-[165px] group-hover:text-[#0FA4A4] transition-colors">' + escapeHtml(c.noPerkara) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-normal break-words max-w-[195px] leading-snug" title="' + escapeHtml(c.pemohon) + '">' + escapeHtml(c.pemohon) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 tabular-nums">' + escapeHtml(window.Analytics.formatDateID(c.daftar)) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-normal break-words max-w-[155px] text-slate-600 font-medium leading-snug">' + escapeHtml(c.noUpaya || '-') + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 tabular-nums">' + escapeHtml(window.Analytics.formatDateID(c.putus)) + '</td>' +
         '<td class="py-2.5 px-2.5 whitespace-nowrap text-center">' + durDisplay + '</td>' +
-        '<td class="py-2.5 px-3 whitespace-normal break-words min-w-[165px] max-w-[210px]">' +
+        '<td class="py-2.5 px-3 whitespace-normal break-words min-w-[165px] max-w-[215px]">' +
           '<div class="flex flex-col gap-1 items-start">' + statusBadge +
           '<span class="text-[11px] text-slate-500 leading-snug break-words" title="' + escapeHtml(c.tahap) + '">' + escapeHtml(c.tahap) + '</span></div>' +
         '</td>' +
@@ -741,14 +1018,97 @@
     refreshIcons();
   }
 
-  function refreshDashboard() {
-    var scoped = getCasesForYearFilter();
-    var trendY = activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter);
-    var metrics = window.Analytics.computeMetrics(scoped, trendY);
-    renderKPIs(metrics);
-    renderCharts(metrics);
-    updateStageTabsUI();
-    renderTable();
+  // =========================================================================
+  // RENDER VIEW 3: AUDIT & QC WORKSPACE
+  // =========================================================================
+  function renderQcWorkspace() {
+    var m = window.Analytics.computeMetrics(getCasesForYearFilter(), activeTrendYear);
+    var sumBadge = document.getElementById('qcViewSummary');
+    sumBadge.textContent = m.qcFindings.length + ' Temuan QC • ' + m.waitingReturn.length + ' Tunggu Berkas';
+
+    var fList = document.getElementById('qcViewFindingsList');
+    if (m.qcFindings.length === 0) {
+      fList.innerHTML = '<li class="p-3 rounded-xl bg-emerald-50 text-emerald-700 font-medium">Tidak ada anomali QC terdeteksi. Data bersih!</li>';
+    } else {
+      fList.innerHTML = m.qcFindings.map(function (f) {
+        return '<li class="p-3 rounded-xl bg-rose-50/60 border border-rose-100">' +
+          '<button type="button" data-open-id="' + escapeHtml(f.caseId) + '" class="w-full text-left cursor-pointer group">' +
+            '<p class="font-bold text-[#10203A] group-hover:text-[#F05A4A]">' + escapeHtml(f.title) + '</p>' +
+            '<p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">' + escapeHtml(f.message) + '</p>' +
+          '</button>' +
+        '</li>';
+      }).join('');
+    }
+
+    var wList = document.getElementById('qcViewWaitingList');
+    if (m.waitingReturn.length === 0) {
+      wList.innerHTML = '<p class="p-3 rounded-xl bg-emerald-50 text-emerald-700 font-medium">Semua perkara putus telah diterima kembali berkasnya.</p>';
+    } else {
+      wList.innerHTML = m.waitingReturn.map(function (w) {
+        return '<button type="button" data-open-id="' + escapeHtml(w.id) + '" class="w-full text-left p-3 rounded-xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/80 transition-colors cursor-pointer flex items-center justify-between gap-2">' +
+          '<div class="min-w-0">' +
+            '<p class="font-bold text-[#10203A] truncate">' + escapeHtml(w.noPerkara) + '</p>' +
+            '<p class="text-[11px] text-slate-600 truncate">' + escapeHtml(w.stage + ' • Putus ' + window.Analytics.formatDateID(w.putus)) + '</p>' +
+          '</div>' +
+          '<span class="text-[10.5px] font-bold text-amber-800 shrink-0">Detail →</span>' +
+        '</button>';
+      }).join('');
+    }
+
+    var lList = document.getElementById('qcViewLinksList');
+    var bTot = m.byStage.Banding.total;
+    var b2kPct = bTot ? formatNumberID((m.bandingToKasasiCount / bTot) * 100, 1) : '0,0';
+    var html = '<li class="p-3 rounded-xl bg-[#EDFBFB] border border-[#CBEFEE]">' +
+      '<p class="font-bold text-[#0B6F78]">Banding → Kasasi: ' + m.bandingToKasasiCount + ' dari ' + bTot + ' (' + b2kPct + '%)</p>' +
+      '<div class="flex flex-wrap gap-1.5 mt-2">' +
+      m.bandingToKasasiNums.slice(0, 10).map(function (noP) {
+        var shortN = noP.replace('/PTUN.PLG', '');
+        return '<button type="button" data-open-no="' + escapeHtml(noP) + '" data-open-stage="Kasasi" class="px-2 py-0.5 rounded-md bg-white hover:bg-[#0FA4A4] hover:text-white text-[10.5px] font-semibold text-[#10203A] border border-[#CBEFEE] transition-colors cursor-pointer">' + escapeHtml(shortN) + '</button>';
+      }).join('') +
+      (m.bandingToKasasiNums.length > 10 ? '<span class="text-[10.5px] text-slate-500 self-center">+' + (m.bandingToKasasiNums.length - 10) + ' lainnya</span>' : '') +
+      '</div></li>';
+
+    m.parallelLinks.forEach(function (pl) {
+      html += '<li class="p-3 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2]">' +
+        '<p class="font-bold text-[#10203A]">Paralel ' + escapeHtml(pl.stages.join(' & ')) + '</p>' +
+        '<button type="button" data-open-no="' + escapeHtml(pl.noPerkara) + '" data-open-stage="' + escapeHtml(pl.stages[0]) + '" class="mt-1 text-xs font-bold text-[#0FA4A4] hover:underline cursor-pointer">' + escapeHtml(pl.noPerkara) + ' →</button>' +
+      '</li>';
+    });
+    lList.innerHTML = html;
+    refreshIcons();
+  }
+
+  // =========================================================================
+  // RENDER VIEW 4: LOG AKTIVITAS (AUDIT_LOG)
+  // =========================================================================
+  function renderAuditWorkspace() {
+    var loggedLive = isAdmin() && window.API.isLiveMode();
+    document.getElementById('auditViewAuthPrompt').classList.toggle('hidden', loggedLive);
+    document.getElementById('auditViewTableWrap').classList.toggle('hidden', !loggedLive);
+    if (!loggedLive) return;
+
+    var tbody = document.getElementById('auditViewTbody');
+    tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Memuat riwayat AUDIT_LOG...</td></tr>';
+    window.API.call('admin.audit.list', { limit: 100 }, { silent: true })
+      .then(function (res) {
+        var logs = res.logs || [];
+        if (logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada aktivitas tercatat.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = logs.map(function (l) {
+          return '<tr class="hover:bg-[#F4F7FA]/60">' +
+            '<td class="py-2.5 px-4 whitespace-nowrap text-slate-500 tabular-nums">' + escapeHtml(l.waktu) + '</td>' +
+            '<td class="py-2.5 px-3 font-bold text-[#10203A]">' + escapeHtml(l.username) + '</td>' +
+            '<td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-md bg-[#EDFBFB] text-[#0B6F78] font-bold text-[10.5px]">' + escapeHtml(l.aksi) + '</span></td>' +
+            '<td class="py-2.5 px-3 font-medium text-slate-700">' + escapeHtml(l.tahapan + (l.noPerkara && l.noPerkara !== '-' ? ' • ' + l.noPerkara : '')) + '</td>' +
+            '<td class="py-2.5 px-4 text-slate-600">' + escapeHtml(l.ringkasan) + '</td>' +
+          '</tr>';
+        }).join('');
+      })
+      .catch(function (err) {
+        tbody.innerHTML = '<tr><td colspan="5" class="py-6 text-center text-rose-600">' + escapeHtml(err.message) + '</td></tr>';
+      });
   }
 
   // =========================================================================
@@ -759,7 +1119,6 @@
     var fmt = function (val) {
       var s = String(val === null || val === undefined ? '' : val).trim();
       if (!s || s === '-') return '-';
-      // Jika multi-baris tampilkan apa adanya dengan pemisah rapi
       if (s.indexOf('\n') !== -1) return s;
       return window.Analytics.formatDateID(s);
     };
@@ -819,7 +1178,6 @@
       ];
     }
 
-    // Eksekusi
     return [
       { title: 'Surat Keterangan BHT', date: fmt(d.tglSkBht), done: hasVal(d.tglSkBht), note: 'Jenis: ' + (d.jenisPerkara || c.pemohon) },
       { title: 'Pemberitahuan Putusan BHT', date: fmt(d.tglPemberitahuanBht), done: hasVal(d.tglPemberitahuanBht), note: '' },
@@ -858,7 +1216,6 @@
     document.getElementById('modalCaseNumber').textContent = c.noPerkara;
     document.getElementById('modalPemohon').textContent = 'Pemohon / Jenis: ' + c.pemohon;
 
-    // Peringatan QC khusus perkara ini
     var qcAll = window.Analytics.detectQcFindings(allCases);
     var myQc = qcAll.filter(function (f) { return f.caseId === c.id || (f.stage === c.stage && f.noPerkara === c.noPerkara && f.type === 'DUP_NO'); });
     var qcBox = document.getElementById('modalQcAlert');
@@ -870,7 +1227,6 @@
       qcBox.classList.add('hidden');
     }
 
-    // Keterkaitan lintas tahapan
     var related = allCases.filter(function (x) {
       return x.noPerkara.trim() === c.noPerkara.trim() && x.id !== c.id;
     });
@@ -880,7 +1236,7 @@
       relContainer.classList.remove('hidden');
       relTags.innerHTML = related.map(function (r) {
         var rm = STAGE_META[r.stage] || STAGE_META.Banding;
-        return '<button type="button" data-open-id="' + escapeHtml(r.id) + '" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-blue-100 text-navy-900 border border-blue-200 transition-colors cursor-pointer">' +
+        return '<button type="button" data-open-id="' + escapeHtml(r.id) + '" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-[#EDFBFB] text-[#10203A] border border-[#CBEFEE] transition-colors cursor-pointer">' +
           '<span class="w-2 h-2 rounded-full" style="background-color:' + rm.color + '"></span>' +
           'Lihat Tahap ' + escapeHtml(r.stage) + ' (' + escapeHtml(r.status) + ')' +
         '</button>';
@@ -891,13 +1247,13 @@
 
     var steps = buildFullTimelineSteps(c);
     document.getElementById('modalTimeline').innerHTML = steps.map(function (s) {
-      var dotCls = s.done ? 'bg-emerald-500' : 'bg-slate-300';
-      var badgeCls = s.done ? 'text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md' : 'text-slate-400';
+      var dotCls = s.done ? 'bg-[#0FA4A4]' : 'bg-slate-300';
+      var badgeCls = s.done ? 'text-[#0B6F78] bg-[#EDFBFB] px-2 py-0.5 rounded-md' : 'text-slate-400';
       var noteHtml = s.note ? '<p class="text-[11px] text-slate-500 mt-0.5 whitespace-pre-line">' + escapeHtml(s.note) + '</p>' : '';
       return '<div class="relative">' +
         '<span class="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full border-2 border-white shadow-sm ' + dotCls + '"></span>' +
         '<div class="flex items-start justify-between gap-2">' +
-          '<p class="text-xs font-bold text-navy-900">' + escapeHtml(s.title) + '</p>' +
+          '<p class="text-xs font-bold text-[#10203A]">' + escapeHtml(s.title) + '</p>' +
           '<span class="text-[11px] font-semibold text-right whitespace-pre-line shrink-0 ' + badgeCls + '">' + escapeHtml(s.date) + '</span>' +
         '</div>' +
         noteHtml +
@@ -931,6 +1287,15 @@
   // =========================================================================
   // MODAL 2: FORM TAMBAH / EDIT PERKARA (ADMIN)
   // =========================================================================
+  function triggerAddCaseFlow() {
+    if (!isAdmin()) {
+      showToast('Masuk sebagai Admin terlebih dahulu untuk menambahkan perkara.', 'warning');
+      openLoginModal();
+      return;
+    }
+    openCaseForm(null);
+  }
+
   function renderDynamicFormFields(stage, detailObj) {
     var d = detailObj || {};
     var sections = FORM_SECTIONS[stage] || FORM_SECTIONS.Banding;
@@ -942,16 +1307,16 @@
         if (f.type === 'textarea') {
           return '<div class="' + spanCls + '">' +
             '<label class="block text-[11px] font-semibold text-slate-600 mb-1">' + escapeHtml(f.label) + '</label>' +
-            '<textarea rows="3" data-detail-key="' + f.key + '" placeholder="' + escapeHtml(f.placeholder || '') + '" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500">' + escapeHtml(val) + '</textarea>' +
+            '<textarea rows="3" data-detail-key="' + f.key + '" placeholder="' + escapeHtml(f.placeholder || '') + '" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">' + escapeHtml(val) + '</textarea>' +
           '</div>';
         }
         return '<div class="' + spanCls + '">' +
           '<label class="block text-[11px] font-semibold text-slate-600 mb-1">' + escapeHtml(f.label) + '</label>' +
-          '<input type="text" data-detail-key="' + f.key + '" value="' + escapeHtml(val) + '" placeholder="' + escapeHtml(f.placeholder || '') + '" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" />' +
+          '<input type="text" data-detail-key="' + f.key + '" value="' + escapeHtml(val) + '" placeholder="' + escapeHtml(f.placeholder || '') + '" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />' +
         '</div>';
       }).join('');
-      return '<div class="p-4 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-3">' +
-        '<p class="text-xs font-bold text-navy-900">' + escapeHtml(sec.title) + '</p>' +
+      return '<div class="p-4 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] space-y-3">' +
+        '<p class="text-xs font-bold text-[#10203A]">' + escapeHtml(sec.title) + '</p>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + fieldsHtml + '</div>' +
       '</div>';
     }).join('');
@@ -1001,7 +1366,6 @@
       detail[el.getAttribute('data-detail-key')] = el.value.trim();
     });
 
-    // Hitung field ringkasan untuk kompatibilitas & mode lokal
     var parseT = window.ExcelParser.parseTanggalTeks;
     var isIso = window.ExcelParser.isValidIso;
     var daftar = '-';
@@ -1081,14 +1445,13 @@
       .then(function (res) {
         btn.disabled = false;
         closeCaseForm();
-        // Perbarui UI dari _sesudah (1 panggilan HTTP!)
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
           allCases = sesudah.data.cases;
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
           populateYearSelectors();
-          refreshDashboard();
+          refreshAllViews();
           updateConnectionUI();
         } else {
           loadData({ force: true });
@@ -1141,7 +1504,7 @@
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
           populateYearSelectors();
-          refreshDashboard();
+          refreshAllViews();
           updateConnectionUI();
         } else {
           loadData({ force: true });
@@ -1202,9 +1565,9 @@
     grid.innerHTML = window.Analytics.STAGES.map(function (st) {
       var s = parsed.summaryByStage[st];
       var meta = STAGE_META[st];
-      return '<div class="p-3 rounded-xl border border-slate-200 bg-white">' +
+      return '<div class="p-3 rounded-xl border border-[#E6ECF2] bg-white">' +
         '<span class="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ' + meta.bgLight + ' ' + meta.textDark + '">' + escapeHtml(meta.shortLabel) + '</span>' +
-        '<p class="text-xl font-extrabold text-navy-900 mt-1.5">' + s.total + '</p>' +
+        '<p class="text-xl font-extrabold text-[#10203A] mt-1.5 tabular-nums">' + s.total + '</p>' +
         '<p class="text-[11px] text-slate-500">' + s.selesai + ' Putus &bull; ' + s.proses + ' Proses</p>' +
       '</div>';
     }).join('');
@@ -1254,11 +1617,13 @@
     activeStatusFilter = 'ALL';
     searchQuery = '';
     document.getElementById('searchInput').value = '';
+    document.getElementById('globalSearchInput').value = '';
     document.getElementById('statusFilter').value = 'ALL';
+    document.getElementById('statusFilterTop').value = 'ALL';
     isPreviewOverride = true;
     lastSourceLabel = pendingImportFileName;
     populateYearSelectors();
-    refreshDashboard();
+    refreshAllViews();
     updateConnectionUI();
     closeImportModal();
     showToast('Preview lokal diterapkan: ' + allCases.length + ' perkara dari ' + pendingImportFileName + '.', 'success');
@@ -1282,7 +1647,7 @@
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
           populateYearSelectors();
-          refreshDashboard();
+          refreshAllViews();
           updateConnectionUI();
         } else {
           loadData({ force: true, resetOverride: true });
@@ -1373,13 +1738,13 @@
       b.className = 'admin-tab px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ' +
         (b.classList.contains('admin-only-tab') ? 'admin-only-tab ' : '') +
         (b.classList.contains('admin-only-tab') && !isAdmin() ? 'hidden ' : '') +
-        (active ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200');
+        (active ? 'bg-[#0B1F3A] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200');
     });
     document.querySelectorAll('.admin-tab-pane').forEach(function (p) {
       p.classList.toggle('hidden', p.id !== 'atab-' + tabId);
     });
     if (tabId === 'users' && isAdmin()) loadAdminUsers();
-    if (tabId === 'audit' && isAdmin()) loadAuditLogs();
+    if (tabId === 'audit' && isAdmin()) loadAuditLogsModal();
   }
 
   function loadAdminServerInfo() {
@@ -1387,8 +1752,7 @@
       .then(function (info) {
         document.getElementById('adminSheetMeta').textContent =
           (info.spreadsheetName || 'Spreadsheet') + ' • Total ' + info.counts.total + ' perkara • Versi cache: ' + (info.cacheVersion || '-');
-        var lnk = document.getElementById('adminSheetLink');
-        lnk.href = info.spreadsheetUrl || '#';
+        document.getElementById('adminSheetLink').href = info.spreadsheetUrl || '#';
       })
       .catch(function () { /* ignore */ });
   }
@@ -1408,7 +1772,7 @@
             ? '<span class="text-slate-400 text-[10px]">Anda</span>'
             : '<button type="button" data-toggle-user="' + escapeHtml(u.username) + '" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">' + (isActive ? 'Nonaktifkan' : 'Aktifkan') + '</button>';
           return '<tr>' +
-            '<td class="py-2 px-3 font-bold text-navy-900">' + escapeHtml(u.username) + '</td>' +
+            '<td class="py-2 px-3 font-bold text-[#10203A]">' + escapeHtml(u.username) + '</td>' +
             '<td class="py-2 px-3">' + escapeHtml(u.nama) + '</td>' +
             '<td class="py-2 px-3 text-slate-500">' + escapeHtml(u.terakhirLogin || '-') + '</td>' +
             '<td class="py-2 px-3 text-center">' + statusBadge + '</td>' +
@@ -1421,7 +1785,7 @@
       });
   }
 
-  function loadAuditLogs() {
+  function loadAuditLogsModal() {
     var tbody = document.getElementById('auditLogTbody');
     tbody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-slate-400">Memuat riwayat...</td></tr>';
     window.API.call('admin.audit.list', { limit: 60 }, { silent: true })
@@ -1434,7 +1798,7 @@
         tbody.innerHTML = logs.map(function (l) {
           return '<tr>' +
             '<td class="py-2 px-2.5 whitespace-nowrap text-slate-500">' + escapeHtml(l.waktu) + '</td>' +
-            '<td class="py-2 px-2.5 font-semibold text-navy-900">' + escapeHtml(l.username) + '</td>' +
+            '<td class="py-2 px-2.5 font-semibold text-[#10203A]">' + escapeHtml(l.username) + '</td>' +
             '<td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded bg-slate-100 font-semibold">' + escapeHtml(l.aksi) + '</span></td>' +
             '<td class="py-2 px-2.5">' + escapeHtml(l.tahapan + (l.noPerkara && l.noPerkara !== '-' ? ' / ' + l.noPerkara : '')) + '</td>' +
             '<td class="py-2 px-2.5 text-slate-600">' + escapeHtml(l.ringkasan) + '</td>' +
@@ -1476,6 +1840,14 @@
     showToast('Berhasil mengekspor ' + filtered.length + ' perkara ke CSV.', 'success');
   }
 
+  function triggerRefreshData() {
+    isPreviewOverride = false;
+    var opts = window.API.isLiveMode() ? { force: true, hardRefresh: isAdmin(), resetOverride: true } : { resetOverride: true };
+    loadData(opts).then(function () {
+      showToast(window.API.isLiveMode() ? 'Data disegarkan dari Google Sheets.' : 'Data preview dikembalikan ke bawaan.', 'success');
+    });
+  }
+
   // =========================================================================
   // INISIALISASI & EVENT DELEGATION
   // =========================================================================
@@ -1489,21 +1861,47 @@
         allCases = data.cases;
         lastSyncText = data.lastSync || '';
         populateYearSelectors();
-        refreshDashboard();
+        refreshAllViews();
         updateConnectionUI();
       }
     });
 
-    // Ping warmup ringan bila Live Mode
     window.API.warmUp();
-
-    // Muat data awal
     updateAuthUI();
     updateConnectionUI();
     loadData({ force: false });
 
-    // Delegasi klik global aman (tanpa inline onclick string)
+    // Delegasi klik global aman (tanpa inline onclick)
     document.body.addEventListener('click', function (e) {
+      // Tutup dropdown profil bila klik di luar
+      var dd = document.getElementById('profileDropdown');
+      if (dd && !dd.classList.contains('hidden') && !e.target.closest('#btnProfileMenu') && !e.target.closest('#profileDropdown')) {
+        dd.classList.add('hidden');
+      }
+
+      var navBtn = e.target.closest('[data-nav-view]');
+      if (navBtn) {
+        switchView(navBtn.getAttribute('data-nav-view'), navBtn.getAttribute('data-nav-stage') || undefined);
+        return;
+      }
+
+      var jumpView = e.target.closest('[data-jump-view]');
+      if (jumpView) {
+        var jv = jumpView.getAttribute('data-jump-view');
+        var js = jumpView.getAttribute('data-jump-stage');
+        switchView(jv, js || undefined);
+        return;
+      }
+
+      var jumpStatus = e.target.closest('[data-jump-status]');
+      if (jumpStatus) {
+        activeStatusFilter = jumpStatus.getAttribute('data-jump-status');
+        document.getElementById('statusFilter').value = activeStatusFilter;
+        document.getElementById('statusFilterTop').value = activeStatusFilter;
+        switchView('cases', 'ALL');
+        return;
+      }
+
       var stopEl = e.target.closest('[data-stop-row]');
       var editBtn = e.target.closest('[data-edit-id]');
       if (editBtn) {
@@ -1534,14 +1932,6 @@
         if (found) openCaseModalById(found.id);
         return;
       }
-      var cardStage = e.target.closest('[data-card-stage]');
-      if (cardStage) {
-        var st = cardStage.getAttribute('data-card-stage');
-        activeStageFilter = activeStageFilter === st ? 'ALL' : st;
-        refreshDashboard();
-        document.getElementById('tableSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return;
-      }
       var toggleUserBtn = e.target.closest('[data-toggle-user]');
       if (toggleUserBtn) {
         var uname = toggleUserBtn.getAttribute('data-toggle-user');
@@ -1554,24 +1944,25 @@
       }
     });
 
-    // Header actions
+    // Mobile drawer
+    document.getElementById('btnOpenSidebar').addEventListener('click', openMobileSidebar);
+    document.getElementById('btnCloseSidebar').addEventListener('click', closeMobileSidebar);
+    document.getElementById('mobileSidebarBackdrop').addEventListener('click', closeMobileSidebar);
+
+    // Sidebar actions
+    document.getElementById('btnNavSettings').addEventListener('click', function () { closeMobileSidebar(); openAdminModal('koneksi'); });
+    document.getElementById('qaPlusIcon').addEventListener('click', function () { closeMobileSidebar(); triggerAddCaseFlow(); });
+    document.getElementById('qaAddCase').addEventListener('click', function () { closeMobileSidebar(); triggerAddCaseFlow(); });
+    document.getElementById('qaRefresh').addEventListener('click', function () { closeMobileSidebar(); triggerRefreshData(); });
+    document.getElementById('qaExportCsv').addEventListener('click', function () { closeMobileSidebar(); exportFilteredCSV(); });
+    document.getElementById('qaPrint').addEventListener('click', function () { closeMobileSidebar(); window.print(); });
+    document.getElementById('btnSidebarPromo').addEventListener('click', function () { closeMobileSidebar(); openAdminModal('koneksi'); });
+
+    // Top bar actions
+    document.getElementById('btnTopAddCase').addEventListener('click', triggerAddCaseFlow);
+    document.getElementById('btnRefresh').addEventListener('click', triggerRefreshData);
+    document.getElementById('btnBellQc').addEventListener('click', function () { switchView('qc'); });
     document.getElementById('btnConnBadge').addEventListener('click', function () { openAdminModal('koneksi'); });
-    document.getElementById('btnBannerSetup').addEventListener('click', function () { openAdminModal('koneksi'); });
-    document.getElementById('btnOpenAdminPanel').addEventListener('click', function () { openAdminModal('koneksi'); });
-    document.getElementById('btnPrint').addEventListener('click', function () { window.print(); });
-    document.getElementById('btnExportCsv').addEventListener('click', exportFilteredCSV);
-    document.getElementById('btnOpenLogin').addEventListener('click', openLoginModal);
-    document.getElementById('btnAddCaseTop').addEventListener('click', function () { openCaseForm(null); });
-    document.getElementById('btnAddCaseTable').addEventListener('click', function () { openCaseForm(null); });
-
-    document.getElementById('btnRefresh').addEventListener('click', function () {
-      isPreviewOverride = false;
-      var opts = window.API.isLiveMode() ? { force: true, hardRefresh: isAdmin(), resetOverride: true } : { resetOverride: true };
-      loadData(opts).then(function () {
-        showToast(window.API.isLiveMode() ? 'Data disegarkan dari Google Sheets.' : 'Data preview dikembalikan ke bawaan.', 'success');
-      });
-    });
-
     document.getElementById('btnResetPreview').addEventListener('click', function () {
       isPreviewOverride = false;
       loadData({ force: false, resetOverride: true }).then(function () {
@@ -1579,59 +1970,104 @@
       });
     });
 
-    document.getElementById('btnLogout').addEventListener('click', function () {
+    // Profile dropdown
+    document.getElementById('btnProfileMenu').addEventListener('click', function (e) {
+      e.stopPropagation();
+      document.getElementById('profileDropdown').classList.toggle('hidden');
+      refreshIcons();
+    });
+    document.getElementById('ddLogin').addEventListener('click', function () {
+      document.getElementById('profileDropdown').classList.add('hidden');
+      openLoginModal();
+    });
+    document.getElementById('ddAdminPanel').addEventListener('click', function () {
+      document.getElementById('profileDropdown').classList.add('hidden');
+      openAdminModal('koneksi');
+    });
+    document.getElementById('ddLogout').addEventListener('click', function () {
+      document.getElementById('profileDropdown').classList.add('hidden');
       window.API.logout().then(function () {
         updateAuthUI();
         showToast('Anda telah keluar dari sesi Admin.', 'success');
       });
     });
 
-    // Filter controls
-    document.querySelectorAll('.stage-tab').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        activeStageFilter = btn.getAttribute('data-stage');
-        refreshDashboard();
-      });
-    });
-    document.getElementById('statusFilter').addEventListener('change', function (e) {
-      activeStatusFilter = e.target.value;
-      renderTable();
-    });
-    document.getElementById('searchInput').addEventListener('input', function (e) {
+    // Global Search & Ctrl+K
+    var gSearch = document.getElementById('globalSearchInput');
+    gSearch.addEventListener('input', function (e) {
       searchQuery = e.target.value;
-      renderTable();
+      document.getElementById('searchInput').value = searchQuery;
+      if (searchQuery.trim().length >= 1 && activeView !== 'cases') {
+        switchView('cases', 'ALL');
+        gSearch.focus();
+      } else if (activeView === 'cases') {
+        renderTable();
+      }
     });
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        gSearch.focus();
+        gSearch.select();
+      }
+    });
+
+    // Filter controls (Dashboard & Cases view sinkron)
     document.getElementById('yearFilter').addEventListener('change', function (e) {
       activeYearFilter = e.target.value;
-      var titleYear = activeYearFilter === 'ALL' ? activeTrendYear : activeYearFilter;
-      document.getElementById('monthlyTrendTitle').textContent = 'Tren Perkara Masuk Bulanan Tahun ' + titleYear + ' (Jan–Des)';
-      document.getElementById('monthlyTrendSubtitle').textContent = 'Berdasarkan tanggal pendaftaran/akta upaya hukum di tahun ' + titleYear;
-      refreshDashboard();
+      refreshAllViews();
     });
     document.getElementById('trendYearSelect').addEventListener('change', function (e) {
       activeTrendYear = Number(e.target.value);
       activeYearFilter = 'ALL';
       document.getElementById('yearFilter').value = 'ALL';
-      document.getElementById('monthlyTrendTitle').textContent = 'Tren Perkara Masuk Bulanan Tahun ' + activeTrendYear + ' (Jan–Des)';
-      document.getElementById('monthlyTrendSubtitle').textContent = 'Berdasarkan tanggal pendaftaran/akta upaya hukum di tahun ' + activeTrendYear;
-      refreshDashboard();
+      refreshAllViews();
     });
+    document.getElementById('statusFilterTop').addEventListener('change', function (e) {
+      activeStatusFilter = e.target.value;
+      document.getElementById('statusFilter').value = activeStatusFilter;
+      refreshAllViews();
+    });
+    document.getElementById('statusFilter').addEventListener('change', function (e) {
+      activeStatusFilter = e.target.value;
+      document.getElementById('statusFilterTop').value = activeStatusFilter;
+      renderTable();
+    });
+    document.getElementById('searchInput').addEventListener('input', function (e) {
+      searchQuery = e.target.value;
+      document.getElementById('globalSearchInput').value = searchQuery;
+      renderTable();
+    });
+
+    document.querySelectorAll('.stage-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activeStageFilter = btn.getAttribute('data-stage');
+        switchView('cases', activeStageFilter);
+      });
+    });
+
+    document.getElementById('btnAddCaseTable').addEventListener('click', triggerAddCaseFlow);
+    document.getElementById('btnExportCsv').addEventListener('click', exportFilteredCSV);
 
     // Doughnut toggle
-    document.getElementById('btnDoughnutStatus').addEventListener('click', function () {
-      doughnutMode = 'status';
-      this.className = 'px-2.5 py-1 rounded-md bg-white text-navy-900 shadow-sm transition-all cursor-pointer';
-      document.getElementById('btnDoughnutTahap').className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-navy-900 transition-all cursor-pointer';
-      renderDoughnutChart(window.Analytics.computeMetrics(getCasesForYearFilter(), activeTrendYear));
-    });
     document.getElementById('btnDoughnutTahap').addEventListener('click', function () {
       doughnutMode = 'stage';
-      this.className = 'px-2.5 py-1 rounded-md bg-white text-navy-900 shadow-sm transition-all cursor-pointer';
-      document.getElementById('btnDoughnutStatus').className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-navy-900 transition-all cursor-pointer';
-      renderDoughnutChart(window.Analytics.computeMetrics(getCasesForYearFilter(), activeTrendYear));
+      this.className = 'px-2 py-1 rounded-md bg-white text-[#10203A] shadow-xs cursor-pointer';
+      document.getElementById('btnDoughnutStatus').className = 'px-2 py-1 rounded-md text-slate-500 hover:text-[#10203A] cursor-pointer';
+      renderDoughnutWidget(window.Analytics.computeMetrics(getDashboardScopedCases(), activeTrendYear));
+    });
+    document.getElementById('btnDoughnutStatus').addEventListener('click', function () {
+      doughnutMode = 'status';
+      this.className = 'px-2 py-1 rounded-md bg-white text-[#10203A] shadow-xs cursor-pointer';
+      document.getElementById('btnDoughnutTahap').className = 'px-2 py-1 rounded-md text-slate-500 hover:text-[#10203A] cursor-pointer';
+      renderDoughnutWidget(window.Analytics.computeMetrics(getDashboardScopedCases(), activeTrendYear));
     });
 
-    // Upload Excel
+    // Audit view buttons
+    document.getElementById('btnAuditViewRefresh').addEventListener('click', renderAuditWorkspace);
+    document.getElementById('btnAuditViewLogin').addEventListener('click', openLoginModal);
+
+    // Upload Excel & Import Modal
     document.getElementById('excelUpload').addEventListener('change', handleExcelFileChange);
     document.getElementById('btnCloseImportModal').addEventListener('click', closeImportModal);
     document.getElementById('btnCancelImport').addEventListener('click', closeImportModal);
@@ -1724,7 +2160,6 @@
         .catch(function (err) { showToast(err.message, 'error'); });
     });
 
-    // Ganti Sandi
     document.getElementById('changePasswordForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var msgBox = document.getElementById('cpMessage');
@@ -1752,7 +2187,6 @@
         });
     });
 
-    // Tambah Admin Baru
     document.getElementById('addUserForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var uname = document.getElementById('auUsername').value.trim();
@@ -1767,7 +2201,7 @@
         .catch(function (err) { showToast(err.message, 'error'); });
     });
 
-    document.getElementById('btnRefreshAudit').addEventListener('click', loadAuditLogs);
+    document.getElementById('btnRefreshAudit').addEventListener('click', loadAuditLogsModal);
 
     // Tutup modal klik backdrop atau tombol Escape
     ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'loginModal', 'adminModal'].forEach(function (mid) {
@@ -1784,6 +2218,8 @@
           document.getElementById(mid).classList.add('hidden');
           document.getElementById(mid).classList.remove('flex');
         });
+        document.getElementById('profileDropdown').classList.add('hidden');
+        closeMobileSidebar();
       }
     });
   });
