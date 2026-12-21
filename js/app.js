@@ -310,29 +310,46 @@
     } catch (e) { /* ignore */ }
   }
 
-  function applyLogoElement(iconEl, imgEl, url) {
+  function applyLogoElement(wrapEl, iconWrapEl, imgEl, url) {
     var clean = String(url || '').trim();
-    if (isValidHttpUrl(clean) && imgEl) {
-      imgEl.onload = function () {
-        imgEl.classList.remove('hidden');
-        if (iconEl) iconEl.classList.add('hidden');
-      };
-      imgEl.onerror = function () {
+    var seq = 0;
+    if (imgEl) {
+      seq = Number(imgEl.dataset.logoSeq || 0) + 1;
+      imgEl.dataset.logoSeq = String(seq);
+    }
+
+    function showCustom() {
+      if (iconWrapEl) iconWrapEl.classList.add('hidden');
+      if (imgEl) imgEl.classList.remove('hidden');
+      if (wrapEl) wrapEl.classList.add('has-custom-logo');
+    }
+
+    function showFallback() {
+      if (imgEl) {
+        imgEl.onload = null;
+        imgEl.onerror = null;
         imgEl.classList.add('hidden');
         imgEl.removeAttribute('src');
-        if (iconEl) iconEl.classList.remove('hidden');
+      }
+      if (iconWrapEl) iconWrapEl.classList.remove('hidden');
+      if (wrapEl) wrapEl.classList.remove('has-custom-logo');
+    }
+
+    if (isValidHttpUrl(clean) && imgEl) {
+      imgEl.onload = function () {
+        if (Number(imgEl.dataset.logoSeq || 0) !== seq) return;
+        showCustom();
+      };
+      imgEl.onerror = function () {
+        if (Number(imgEl.dataset.logoSeq || 0) !== seq) return;
+        showFallback();
       };
       imgEl.src = clean;
       if (imgEl.complete && imgEl.naturalWidth > 0) {
-        imgEl.classList.remove('hidden');
-        if (iconEl) iconEl.classList.add('hidden');
+        showCustom();
       }
     } else {
-      if (imgEl) {
-        imgEl.classList.add('hidden');
-        imgEl.removeAttribute('src');
-      }
-      if (iconEl) iconEl.classList.remove('hidden');
+      showFallback();
     }
   }
 
@@ -358,10 +375,24 @@
       sbSub.classList.toggle('hidden', !b.brandSub);
     }
     applyLogoElement(
-      document.getElementById('sidebarLogoIcon'),
+      document.getElementById('sidebarLogoWrap'),
+      document.getElementById('sidebarLogoIconWrap'),
       document.getElementById('sidebarLogoImg'),
       b.logoUrl
     );
+    applyLogoElement(
+      document.getElementById('loginHeroLogoWrap'),
+      document.getElementById('loginHeroLogoIconWrap'),
+      document.getElementById('loginHeroLogoImg'),
+      b.logoUrl
+    );
+    var loginHeroTitle = document.getElementById('loginHeroBrandTitle');
+    var loginHeroSub = document.getElementById('loginHeroBrandSub');
+    if (loginHeroTitle) loginHeroTitle.textContent = b.brandTitle;
+    if (loginHeroSub) {
+      loginHeroSub.textContent = b.brandSub;
+      loginHeroSub.classList.toggle('hidden', !b.brandSub);
+    }
 
     // 2. Top Utility Bar (Global Search)
     var gSearchWrap = document.getElementById('globalSearchWrap');
@@ -582,6 +613,8 @@
 
     document.getElementById('ddLogin').classList.toggle('hidden', logged);
     document.getElementById('ddLogout').classList.toggle('hidden', !logged);
+    var navLoginBtn = document.getElementById('btnNavLogin');
+    if (navLoginBtn) navLoginBtn.classList.toggle('hidden', logged);
     document.getElementById('btnAddCaseTable').classList.toggle('hidden', !logged);
     document.getElementById('thAdminActions').classList.toggle('hidden', !logged);
 
@@ -1831,18 +1864,24 @@
   // =========================================================================
   function openLoginModal() {
     document.getElementById('loginError').classList.add('hidden');
+    var forgotHint = document.getElementById('loginForgotHint');
+    if (forgotHint) forgotHint.classList.add('hidden');
     document.getElementById('loginModeWarning').classList.toggle('hidden', window.API.isLiveMode());
+    setPwVisibility('loginPassword', false);
     var modal = document.getElementById('loginModal');
     modal.classList.remove('hidden');
-    modal.classList.add('flex');
-    document.getElementById('loginUsername').focus();
+    modal.scrollTop = 0;
+    document.body.classList.add('overflow-hidden');
+    applyBrandingUI();
     refreshIcons();
+    var uInput = document.getElementById('loginUsername');
+    if (uInput) uInput.focus();
   }
 
   function closeLoginModal() {
     var modal = document.getElementById('loginModal');
     modal.classList.add('hidden');
-    modal.classList.remove('flex');
+    document.body.classList.remove('overflow-hidden');
   }
 
   function handleLoginSubmit(e) {
@@ -1857,18 +1896,28 @@
     var u = document.getElementById('loginUsername').value.trim();
     var p = document.getElementById('loginPassword').value;
     var btn = document.getElementById('btnSubmitLogin');
+    var btnLabel = btn.querySelector('span');
+    var origText = btnLabel ? btnLabel.textContent : 'Masuk';
     btn.disabled = true;
+    btn.classList.add('opacity-75');
+    if (btnLabel) btnLabel.textContent = 'Memproses...';
+
+    function resetBtn() {
+      btn.disabled = false;
+      btn.classList.remove('opacity-75');
+      if (btnLabel) btnLabel.textContent = origText;
+    }
 
     window.API.login(u, p)
       .then(function (data) {
-        btn.disabled = false;
+        resetBtn();
         document.getElementById('loginPassword').value = '';
         closeLoginModal();
         updateAuthUI();
         showToast('Selamat datang, ' + (data.user.nama || data.user.username) + '!', 'success');
       })
       .catch(function (err) {
-        btn.disabled = false;
+        resetBtn();
         errEl.textContent = err.message || 'Gagal masuk.';
         errEl.classList.remove('hidden');
       });
@@ -1965,7 +2014,12 @@
     document.getElementById('prevBrandSub').textContent = f.brandSub;
     document.getElementById('prevHeaderTitle').textContent = f.headerTitle || DEFAULT_BRANDING.headerTitle;
     document.getElementById('prevHeaderSub').textContent = f.headerSubtitle;
-    applyLogoElement(document.getElementById('prevLogoIcon'), document.getElementById('prevLogoImg'), f.logoUrl);
+    applyLogoElement(
+      document.getElementById('prevLogoWrap'),
+      document.getElementById('prevLogoIconWrap'),
+      document.getElementById('prevLogoImg'),
+      f.logoUrl
+    );
   }
 
   // ---------- TAB FOOTER ----------
@@ -2351,6 +2405,7 @@
     document.getElementById('mobileSidebarBackdrop').addEventListener('click', closeMobileSidebar);
 
     // Sidebar actions
+    document.getElementById('btnNavLogin').addEventListener('click', function () { closeMobileSidebar(); openLoginModal(); });
     document.getElementById('btnNavSettings').addEventListener('click', function () { closeMobileSidebar(); openAdminModal('koneksi'); });
     document.getElementById('qaPlusIcon').addEventListener('click', function () { closeMobileSidebar(); triggerAddCaseFlow(); });
     document.getElementById('qaAddCase').addEventListener('click', function () { closeMobileSidebar(); triggerAddCaseFlow(); });
@@ -2507,6 +2562,20 @@
     document.getElementById('btnLoginOpenConn').addEventListener('click', function () {
       closeLoginModal();
       openAdminModal('koneksi');
+    });
+    document.getElementById('btnLoginGuestMode').addEventListener('click', closeLoginModal);
+    document.getElementById('btnLoginForgot').addEventListener('click', function () {
+      var hint = document.getElementById('loginForgotHint');
+      if (hint) hint.classList.toggle('hidden');
+    });
+    document.getElementById('loginModal').addEventListener('click', function (e) {
+      var tg = e.target.closest('[data-toggle-pw]');
+      if (!tg) return;
+      var id = tg.getAttribute('data-toggle-pw');
+      var inp = document.getElementById(id);
+      if (!inp) return;
+      setPwVisibility(id, inp.type === 'password');
+      refreshIcons();
     });
 
     // Modal Panel Admin & Koneksi
@@ -2688,7 +2757,7 @@
     document.getElementById('btnRefreshAudit').addEventListener('click', loadAuditLogsModal);
 
     // Tutup modal klik backdrop atau tombol Escape
-    ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'loginModal', 'adminModal'].forEach(function (mid) {
+    ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'adminModal'].forEach(function (mid) {
       document.getElementById(mid).addEventListener('click', function (e) {
         if (e.target.id === mid) {
           document.getElementById(mid).classList.add('hidden');
@@ -2698,10 +2767,11 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
-        ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'loginModal', 'adminModal'].forEach(function (mid) {
+        ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'adminModal'].forEach(function (mid) {
           document.getElementById(mid).classList.add('hidden');
           document.getElementById(mid).classList.remove('flex');
         });
+        closeLoginModal();
         document.getElementById('profileDropdown').classList.add('hidden');
         closeMobileSidebar();
       }
