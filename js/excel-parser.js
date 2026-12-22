@@ -248,7 +248,7 @@
     };
   }
 
-  function parseWorkbookToCases(workbook) {
+  function parseWorkbookToCases(workbook, fileNameOpt) {
     var sheetMatchers = [
       { stage: 'Banding', prefix: 'BND', test: function (n) { return n.indexOf('BANDING') !== -1; } },
       { stage: 'Kasasi', prefix: 'KAS', test: function (n) { return n.indexOf('KASASI') !== -1; } },
@@ -512,22 +512,32 @@
       }
     });
 
-    // Hitung tahun dominan
+    // Hitung sebaran tahun & tahun dominan (juga deteksi tahun dari nama file jika ada)
     var yearCounts = {};
     cases.forEach(function (c) {
       if (isValidIso(c.daftar)) {
         var y = c.daftar.slice(0, 4);
         yearCounts[y] = (yearCounts[y] || 0) + 1;
+      } else if (isValidIso(c.putus)) {
+        var yp = c.putus.slice(0, 4);
+        yearCounts[yp] = (yearCounts[yp] || 0) + 1;
       }
     });
+    var fileYear = null;
+    if (fileNameOpt) {
+      var mFile = String(fileNameOpt).match(/\b(20\d{2})\b/);
+      if (mFile) fileYear = Number(mFile[1]);
+    }
     var sortedYears = Object.entries(yearCounts).sort(function (a, b) { return b[1] - a[1]; });
-    var dominantYear = sortedYears.length > 0 ? Number(sortedYears[0][0]) : 2026;
+    var dominantYear = fileYear || (sortedYears.length > 0 ? Number(sortedYears[0][0]) : new Date().getFullYear());
 
     return {
       cases: cases,
       summaryByStage: summaryByStage,
       detectedSheets: detectedSheets,
       dominantYear: dominantYear,
+      fileYear: fileYear,
+      yearBreakdown: yearCounts,
       warnings: warnings,
     };
   }

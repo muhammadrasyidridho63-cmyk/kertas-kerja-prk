@@ -4,7 +4,8 @@
  * - Selalu POST dengan Content-Type: text/plain;charset=utf-8 (tanpa preflight OPTIONS)
  * - SWR cache + snapshot sessionStorage untuk F5 instan
  * - _sesudah untuk operasi tulis + refresh dalam 1 perjalanan HTTP
- * - Mode Preview Lokal otomatis bila GAS_API_URL belum diisi
+ * - Mode data contoh anonim bila GAS_API_URL belum diisi; berkas contoh
+ *   dimuat malas (lazy) hanya pada mode itu, tidak di halaman publik live
  */
 
 (function () {
@@ -20,6 +21,7 @@
     'perkara.list': true,
     'auth.me': true,
     'admin.info': true,
+    'admin.yearFiles.list': true,
     'admin.audit.list': true,
     'admin.users.list': true,
   };
@@ -143,6 +145,7 @@
       if (!raw) return null;
       var parsed = JSON.parse(raw);
       if (parsed && parsed.data && Array.isArray(parsed.data.cases)) {
+        bersihkanMetaPublik(parsed.data);
         return parsed;
       }
     } catch (e) { /* ignore */ }
@@ -173,6 +176,44 @@
 
   var onAuthExpiredCb = null;
   var onBgRefreshCb = null;
+
+  // Respons perkara.list bersifat publik: jangan pernah menyimpan atau
+  // memakai spreadsheetId/url file tahun darinya, walau backend lama
+  // masih mengirimnya. Tautan file untuk admin diambil lewat admin.info.
+  function bersihkanMetaPublik(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.yearFiles)) return data;
+    data.yearFiles = data.yearFiles.map(function (f) {
+      var src = f && typeof f === 'object' ? f : {};
+      return {
+        tahun: src.tahun,
+        namaFile: src.namaFile || '',
+        total: src.total || 0,
+        counts: src.counts || {},
+        error: src.error || '',
+      };
+    });
+    return data;
+  }
+
+  // Data contoh anonim hanya dimuat saat backend belum terhubung,
+  // supaya halaman publik live tidak ikut mengunduhnya.
+  var dataContohPromise = null;
+  function muatDataContoh() {
+    if (Array.isArray(window.SEED_FALLBACK_CASES)) {
+      return Promise.resolve(window.SEED_FALLBACK_CASES);
+    }
+    if (dataContohPromise) return dataContohPromise;
+    dataContohPromise = new Promise(function (resolve) {
+      var s = document.createElement('script');
+      s.src = 'js/seed-fallback.js?v=3.3.1';
+      s.onload = function () {
+        resolve(Array.isArray(window.SEED_FALLBACK_CASES) ? window.SEED_FALLBACK_CASES : []);
+      };
+      s.onerror = function () { resolve([]); };
+      document.head.appendChild(s);
+    });
+    return dataContohPromise;
+  }
 
   function callRaw(action, payload, opts) {
     var o = opts || {};
@@ -256,11 +297,12 @@
       }
 
       // Tangkap hasil _sesudah perkara.list untuk 0 panggilan ekstra setelah tulis
+      if (action === 'perkara.list') bersihkanMetaPublik(res.data);
       if (o.sesudah && Array.isArray(res.sesudah)) {
         writeEpoch++;
         for (var i = 0; i < o.sesudah.length; i++) {
           if (o.sesudah[i][0] === 'perkara.list' && res.sesudah[i] && res.sesudah[i].ok) {
-            var d = res.sesudah[i].data;
+            var d = bersihkanMetaPublik(res.sesudah[i].data);
             swrCache = { data: d, time: Date.now(), hash: hashSimple(JSON.stringify(d)) };
             saveSwrToSession(swrCache);
           }
@@ -310,13 +352,14 @@
   function fetchPerkaraList(opts) {
     var o = opts || {};
     if (!isLiveMode()) {
-      var fallbackCases = (window.SEED_FALLBACK_CASES || []).map(function (c) {
-        return JSON.parse(JSON.stringify(c));
-      });
-      return Promise.resolve({
-        cases: fallbackCases,
-        source: 'preview',
-        lastSync: '',
+      return muatDataContoh().then(function (contoh) {
+        return {
+          cases: contoh.map(function (c) {
+            return JSON.parse(JSON.stringify(c));
+          }),
+          source: 'preview',
+          lastSync: '',
+        };
       });
     }
 
@@ -410,10 +453,32 @@
     deletePerkara: function (obj) {
       return callRaw('perkara.delete', obj, { fullResponse: true, sesudah: [['perkara.list', { _fresh: true }]] });
     },
-    importBatch: function (mode, cases, stages) {
-      return callRaw('perkara.importBatch', { mode: mode, cases: cases, stages: stages }, {
+    importBatch: function (mode, cases, stages, targetYear) {
+      var payload = { mode: mode, cases: cases, stages: stages };
+      if (targetYear) payload.targetYear = Number(targetYear);
+      return callRaw('perkara.importBatch', payload, {
+        fullResponse: true,
+        timeoutMs: 90000,
+        sesudah: [['perkara.list', { _fresh: true }]],
+      });
+    },
+    listYearFiles: function () {
+      return callRaw('admin.yearFiles.list', {});
+    },
+    createYearFile: function (tahun, spreadsheetId) {
+      return callRaw('admin.yearFiles.create', { tahun: Number(tahun), spreadsheetId: String(spreadsheetId || '').trim() }, {
         fullResponse: true,
         timeoutMs: 60000,
+        sesudah: [['perkara.list', { _fresh: true }]],
+      });
+    },
+    migrateYearFiles: function (dryRun) {
+      if (dryRun) {
+        return callRaw('admin.yearFiles.migrate', { dryRun: true }, { timeoutMs: 60000 });
+      }
+      return callRaw('admin.yearFiles.migrate', { dryRun: false }, {
+        fullResponse: true,
+        timeoutMs: 90000,
         sesudah: [['perkara.list', { _fresh: true }]],
       });
     },

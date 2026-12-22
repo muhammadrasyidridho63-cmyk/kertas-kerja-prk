@@ -183,26 +183,33 @@
     STAGES.forEach(function (st) {
       var items = stageMap[st];
 
-      // 1. Nomor urut (no) ganda dalam 1 tahapan
+      // 1. Nomor urut (no) ganda dalam 1 tahapan & tahun buku yang sama
+      // (Nomor urut di setiap tahun kertas kerja memang dimulai dari 1 lagi)
       var byNo = {};
       items.forEach(function (c) {
         var k = String(c.no === undefined || c.no === null ? '' : c.no).trim();
         if (!k) return;
-        if (!byNo[k]) byNo[k] = [];
-        byNo[k].push(c);
+        var yr = (c.tahunBuku && Number(c.tahunBuku) >= 2000)
+          ? String(Number(c.tahunBuku))
+          : (getDateYear(c.daftar) ? String(getDateYear(c.daftar)) : (getDateYear(c.putus) ? String(getDateYear(c.putus)) : 'TANPA_TAHUN'));
+        var groupKey = yr + '::' + k;
+        if (!byNo[groupKey]) byNo[groupKey] = { yr: yr, no: k, list: [] };
+        byNo[groupKey].list.push(c);
       });
-      Object.keys(byNo).forEach(function (noKey) {
-        if (byNo[noKey].length > 1) {
-          var dupList = byNo[noKey];
+      Object.keys(byNo).forEach(function (gk) {
+        var grp = byNo[gk];
+        if (grp.list.length > 1) {
+          var dupList = grp.list;
           var names = dupList.map(function (x) { return x.noPerkara; }).join(' & ');
+          var yrSuffix = grp.yr !== 'TANPA_TAHUN' ? (' ' + grp.yr) : '';
           findings.push({
             type: 'DUP_NO',
             severity: 'high',
             stage: st,
             caseId: dupList[0].id,
             noPerkara: dupList[0].noPerkara,
-            title: 'No. urut ' + noKey + ' ganda (' + st + ')',
-            message: 'Nomor urut ' + noKey + ' dipakai oleh ' + dupList.length + ' perkara pada ' + st + ': ' + names + '.',
+            title: 'No. urut ' + grp.no + ' ganda (' + st + yrSuffix + ')',
+            message: 'Nomor urut ' + grp.no + ' dipakai oleh ' + dupList.length + ' perkara pada ' + st + yrSuffix + ': ' + names + '.',
           });
         }
       });

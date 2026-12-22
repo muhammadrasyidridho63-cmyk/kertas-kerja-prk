@@ -56,7 +56,7 @@
       {
         title: '1. Pendaftaran & Pemohon',
         fields: [
-          { key: 'aktaPemohon', label: 'Akta Banding / Pemohon Banding (boleh multi-baris)', type: 'textarea', full: true, placeholder: '15 Januari 2026\nLiyanto' },
+          { key: 'aktaPemohon', label: 'Akta Banding / Pemohon Banding (boleh multi-baris)', type: 'textarea', full: true, placeholder: '5 Januari 2026\nPemohon Contoh A' },
           { key: 'tglPemberitahuanPernyataan', label: 'Tgl Pemberitahuan Pernyataan Banding', type: 'text', placeholder: '2026-01-15 atau multi-baris' },
         ],
       },
@@ -74,7 +74,7 @@
       {
         title: '3. Putusan & Pengembalian Berkas',
         fields: [
-          { key: 'noPerkaraUpaya', label: 'Nomor Perkara Banding', type: 'text', placeholder: 'Contoh: 8/B/2026/PT.TUN.PLG' },
+          { key: 'noPerkaraUpaya', label: 'Nomor Perkara Banding', type: 'text', placeholder: 'Contoh: XXX/B/TAHUN/PT.TUN.PLG' },
           { key: 'tglPutusan', label: 'Tgl Putusan Banding', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglTerimaKembali', label: 'Tgl Penerimaan Kembali Berkas', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglPemberitahuanPutusan', label: 'Tgl Pemberitahuan Putusan', type: 'text', placeholder: 'YYYY-MM-DD' },
@@ -103,7 +103,7 @@
       {
         title: '3. Putusan & Pengembalian Berkas',
         fields: [
-          { key: 'noPerkaraUpaya', label: 'Nomor Perkara Kasasi', type: 'text', placeholder: 'Contoh: 314 K/TUN/2026' },
+          { key: 'noPerkaraUpaya', label: 'Nomor Perkara Kasasi', type: 'text', placeholder: 'Contoh: XXX K/TUN/TAHUN' },
           { key: 'tglPutusan', label: 'Tgl Putusan Kasasi', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglTerimaKembali', label: 'Tgl Penerimaan Kembali Berkas', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglPemberitahuanPutusan', label: 'Tgl Pemberitahuan Putusan', type: 'text', placeholder: 'YYYY-MM-DD' },
@@ -134,7 +134,7 @@
       {
         title: '3. Putusan, Pengembalian & Arsip PK',
         fields: [
-          { key: 'noPerkaraUpaya', label: 'Nomor Putusan PK', type: 'text', placeholder: 'Contoh: 114 PK/TUN/2026' },
+          { key: 'noPerkaraUpaya', label: 'Nomor Putusan PK', type: 'text', placeholder: 'Contoh: XXX PK/TUN/TAHUN' },
           { key: 'tglPutusan', label: 'Tgl Putusan PK', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglTerimaKembali', label: 'Tgl Penerimaan Berkas PK', type: 'text', placeholder: 'YYYY-MM-DD' },
           { key: 'tglPemberitahuanPutusan', label: 'Tgl Pemberitahuan Putusan PK', type: 'text', placeholder: 'YYYY-MM-DD' },
@@ -196,6 +196,9 @@
   // STATE APLIKASI
   // =========================================================================
   var allCases = [];
+  var serverModeArsip = 'tunggal'; // 'tunggal' | 'per_tahun'
+  var serverYearFiles = [];
+  var serverLegacyRowCount = 0;
   var branding = loadLocalBranding();
   var isPreviewOverride = false;
   var lastSourceLabel = 'Preview Lokal';
@@ -398,7 +401,7 @@
     if (isPreviewOverride) {
       return 'Preview File Lokal: ' + lastSourceLabel;
     }
-    return 'Mode Preview Lokal • Google Sheets REST API v2.0';
+    return 'Mode Data Contoh Anonim • Google Sheets REST API v2.0';
   }
 
   function applyBrandingUI() {
@@ -625,16 +628,16 @@
       promoBtnText.textContent = 'Atur Koneksi API';
     } else {
       dot.className = 'w-2 h-2 rounded-full bg-amber-500';
-      txt.textContent = 'Mode Preview Lokal';
+      txt.textContent = 'Mode Data Contoh';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer';
       latTxt.textContent = dataLoadState === 'ready'
-        ? 'Mode Preview Lokal (' + allCases.length + ' baris tahapan) — hubungkan URL GAS untuk database Google Sheets'
-        : 'Mode Preview Lokal — hubungkan URL GAS untuk database Google Sheets';
+        ? 'Menampilkan data contoh anonim (' + allCases.length + ' baris tahapan), bukan data riil — hubungkan URL GAS untuk database Google Sheets'
+        : 'Menampilkan data contoh anonim, bukan data riil — hubungkan URL GAS untuk database Google Sheets';
       footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
 
       promoDot.className = 'w-2 h-2 rounded-full bg-amber-300';
       promoTitle.textContent = 'Hubungkan Google Sheets';
-      promoDesc.textContent = 'Sambungkan URL Web App GAS untuk simpan permanen, CRUD Admin, & sinkronisasi Excel.';
+      promoDesc.textContent = 'Saat ini yang tampil data contoh anonim. Sambungkan URL Web App GAS untuk data riil, simpan permanen, CRUD Admin, & sinkronisasi Excel.';
       promoBtnText.textContent = 'Atur Koneksi API';
     }
 
@@ -727,6 +730,26 @@
     }
   }
 
+  function syncServerArchiveMeta(data) {
+    if (!data || typeof data !== 'object') return;
+    if (data.modeArsip) serverModeArsip = data.modeArsip;
+    if (Array.isArray(data.yearFiles)) {
+      // Meta dari perkara.list publik tidak boleh membawa ID/URL spreadsheet.
+      // Simpan hanya field tampilan; tautan admin diambil lewat admin.info.
+      serverYearFiles = data.yearFiles.map(function (f) {
+        var src = f && typeof f === 'object' ? f : {};
+        return {
+          tahun: src.tahun,
+          namaFile: src.namaFile || '',
+          total: src.total || 0,
+          counts: src.counts || {},
+          error: src.error || '',
+        };
+      });
+    }
+    if (data.legacyRowCount !== undefined) serverLegacyRowCount = Number(data.legacyRowCount) || 0;
+  }
+
   function loadData(opts) {
     var o = opts || {};
     if (allCases.length === 0) {
@@ -739,6 +762,7 @@
           throw new Error('Respons backend tidak berisi daftar perkara yang valid.');
         }
         allCases = data.cases;
+        syncServerArchiveMeta(data);
         if (o.resetOverride) isPreviewOverride = false;
         lastSyncText = data.lastSync || '';
         if (data.branding) syncBrandingFromServer(data.branding);
@@ -1317,7 +1341,7 @@
   // RENDER VIEW 2: TABEL EKSPLORASI PERKARA
   // =========================================================================
   // B-02: angka polos hanya cocok sebagai SEGMEN nomor perkara
-  // ("23" cocok pada 23/G/2026, tidak cocok pada 123/... atau tanggal).
+  // ("23" cocok pada 23/G/TAHUN, tidak cocok pada 123/... atau tanggal).
   // Teks (nama dsb.) tetap substring, nama majemuk ber-'/' dicocokkan
   // per bagian; kueri menyerupai nomor sebagai urutan segmen utuh.
   function matchesSearch(c, q) {
@@ -1330,7 +1354,7 @@
     }
     if (q.indexOf('/') !== -1) {
       // Hanya kueri yang menyerupai nomor yang masuk cabang nomor: diawali
-      // angka ("23/G", "23/G/2026"), atau segmen-segmen tanpa spasi dengan
+      // angka ("23/G", "23/G/TAHUN"), atau segmen-segmen tanpa spasi dengan
       // minimal satu segmen angka murni ("UP/23/2026", "G/2026"). Kueri teks
       // ber-'/' lain (nama majemuk "alpha / beta", teks tahap) dicocokkan
       // per bagian di bawah, bukan sebagai nomor.
@@ -1341,7 +1365,7 @@
         qSegments.some(function (seg) { return /^\d+$/.test(seg); }));
       if (looksLikeNumber) {
         // Nomor lengkap/sebagian: cocok sebagai urutan segmen utuh, sehingga
-        // "23/G/2026" tidak ikut mencocokkan "123/G/2026", dan kueri nomor
+        // "23/G/TAHUN" tidak ikut mencocokkan "123/G/TAHUN", dan kueri nomor
         // tidak kembali menjadi substring nama/tanggal.
         return [c.noPerkara, c.noUpaya].some(function (field) {
           var f = String(field || '').toLowerCase();
@@ -1894,6 +1918,15 @@
       : 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30';
 
     document.getElementById('modalNoUrutBadge').textContent = 'No. ' + (c.no !== undefined && c.no !== '' ? c.no : '-');
+    var yrFileBadge = document.getElementById('modalYearFileBadge');
+    if (yrFileBadge) {
+      if (c.tahunBuku) {
+        yrFileBadge.textContent = 'File ' + c.tahunBuku;
+        yrFileBadge.classList.remove('hidden');
+      } else {
+        yrFileBadge.classList.add('hidden');
+      }
+    }
     document.getElementById('modalCaseNumber').textContent = c.noPerkara;
     document.getElementById('modalPemohon').textContent = 'Pemohon / Jenis: ' + c.pemohon;
 
@@ -2019,10 +2052,12 @@
     document.getElementById('caseFormError').classList.add('hidden');
     var stageSel = document.getElementById('cfStage');
 
+    var yrInput = document.getElementById('cfTahunBuku');
     if (editingCase) {
       document.getElementById('caseFormTitle').textContent = 'Edit Perkara — ' + editingCase.noPerkara;
       stageSel.value = editingCase.stage;
       stageSel.disabled = true;
+      if (yrInput) yrInput.value = editingCase.tahunBuku ? String(editingCase.tahunBuku) : '';
       document.getElementById('cfNo').value = editingCase.no !== undefined ? String(editingCase.no) : '';
       document.getElementById('cfNoPerkara').value = editingCase.noPerkara || '';
       renderDynamicFormFields(editingCase.stage, editingCase.detail);
@@ -2031,6 +2066,7 @@
       document.getElementById('caseFormTitle').textContent = 'Tambah Perkara Baru';
       stageSel.value = defStage;
       stageSel.disabled = false;
+      if (yrInput) yrInput.value = activeYearFilter !== 'ALL' ? String(activeYearFilter) : '';
       document.getElementById('cfNo').value = '';
       document.getElementById('cfNoPerkara').value = '';
       renderDynamicFormFields(defStage, {});
@@ -2098,9 +2134,15 @@
       tahap = detail.statusAsli || (done ? 'Selesai' : 'Dalam Proses');
     }
 
+    var yrEl = document.getElementById('cfTahunBuku');
+    var yrVal = yrEl ? yrEl.value.trim() : '';
+    var tahunBukuNum = yrVal && /^\d{4}$/.test(yrVal) ? Number(yrVal) : undefined;
+
     return {
       id: editingCase ? editingCase.id : undefined,
       oldNoPerkara: editingCase ? editingCase.noPerkara : undefined,
+      oldTahunBuku: editingCase ? editingCase.tahunBuku : undefined,
+      tahunBuku: tahunBukuNum,
       stage: stage,
       no: no,
       noPerkara: noPerkara,
@@ -2140,6 +2182,7 @@
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
           allCases = sesudah.data.cases;
+          syncServerArchiveMeta(sesudah.data);
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
           populateYearSelectors();
@@ -2162,8 +2205,9 @@
   // =========================================================================
   function openDeleteModal(c) {
     deletingCase = c;
+    var fileLabel = c.tahunBuku ? (' (File Tahun ' + escapeHtml(c.tahunBuku) + ')') : '';
     document.getElementById('deleteModalText').innerHTML =
-      'Anda akan menghapus perkara <strong>' + escapeHtml(c.noPerkara) + '</strong> pada sheet <strong>' + escapeHtml(c.stage.toUpperCase()) + '</strong> dari database Google Sheets. Tindakan ini tercatat di AUDIT_LOG.';
+      'Anda akan menghapus perkara <strong>' + escapeHtml(c.noPerkara) + '</strong> pada sheet <strong>' + escapeHtml(c.stage.toUpperCase()) + '</strong>' + fileLabel + ' dari database Google Sheets. Tindakan ini tercatat di AUDIT_LOG.';
     var modal = document.getElementById('deleteModal');
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -2185,6 +2229,7 @@
       id: deletingCase.id,
       stage: deletingCase.stage,
       noPerkara: deletingCase.noPerkara,
+      tahunBuku: deletingCase.tahunBuku,
     })
       .then(function (res) {
         btn.disabled = false;
@@ -2193,6 +2238,7 @@
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
           allCases = sesudah.data.cases;
+          syncServerArchiveMeta(sesudah.data);
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
           populateYearSelectors();
@@ -2229,7 +2275,7 @@
           try {
             var data = new Uint8Array(ev.target.result);
             var wb = XLSX.read(data, { type: 'array', cellDates: false });
-            var parsed = window.ExcelParser.parseWorkbookToCases(wb);
+            var parsed = window.ExcelParser.parseWorkbookToCases(wb, file.name);
             if (parsed.cases.length === 0) {
               showToast('Tidak ditemukan baris perkara valid pada sheet BANDING/KASASI/PK/EKSEKUSI.', 'error');
               return;
@@ -2249,6 +2295,23 @@
       });
   }
 
+  function updateImportTargetYearHint() {
+    var inp = document.getElementById('importTargetYear');
+    var hint = document.getElementById('importTargetFileHint');
+    if (!inp || !hint) return;
+    var yr = Number(inp.value);
+    if (!yr || yr < 2000 || yr > 2100) {
+      hint.textContent = 'Masukkan 4 digit tahun yang valid (mis. 2025, 2026, 2027).';
+      return;
+    }
+    var ex = serverYearFiles.find(function (f) { return Number(f.tahun) === yr; });
+    if (ex) {
+      hint.textContent = 'Target: ' + ex.namaFile + ' (sudah ada di Drive • ' + ex.total + ' baris saat ini). File tahun lain tidak tersentuh.';
+    } else {
+      hint.textContent = 'Target: 🗃️ Kertas Kerja Perkara ' + yr + ' — PTUN Palembang (file Google Sheets baru akan otomatis dibuat di Drive; file tahun lain tetap terpisah).';
+    }
+  }
+
   function openImportModal(parsed, fileName) {
     pendingImportResult = parsed;
     pendingImportFileName = fileName;
@@ -2265,10 +2328,16 @@
       '</div>';
     }).join('');
 
+    var allWarnings = (parsed.warnings || []).slice();
+    var yrKeys = parsed.yearBreakdown ? Object.keys(parsed.yearBreakdown).sort() : [];
+    if (yrKeys.length > 1) {
+      allWarnings.push('File Excel memuat tanggal dari beberapa tahun (' + yrKeys.map(function (y) { return y + ': ' + parsed.yearBreakdown[y] + ' brs'; }).join(', ') + '). Pastikan Tahun File Tujuan di bawah sudah sesuai.');
+    }
+
     var warnBox = document.getElementById('importWarningsBox');
-    if (parsed.warnings.length > 0) {
+    if (allWarnings.length > 0) {
       warnBox.classList.remove('hidden');
-      warnBox.innerHTML = '<p class="font-bold">Catatan Sheet:</p>' + parsed.warnings.map(function (w) { return '<p>&bull; ' + escapeHtml(w) + '</p>'; }).join('');
+      warnBox.innerHTML = '<p class="font-bold">Catatan Sheet:</p>' + allWarnings.map(function (w) { return '<p>&bull; ' + escapeHtml(w) + '</p>'; }).join('');
     } else {
       warnBox.classList.add('hidden');
     }
@@ -2286,7 +2355,14 @@
     var canSync = window.API.isLiveMode() && isAdmin();
     document.getElementById('btnSyncToSheets').classList.toggle('hidden', !canSync);
     document.getElementById('importModeBox').classList.toggle('hidden', !canSync);
+    document.getElementById('importYearTargetBox').classList.toggle('hidden', !canSync);
     document.getElementById('importAuthHint').classList.toggle('hidden', canSync);
+
+    var yrInput = document.getElementById('importTargetYear');
+    if (yrInput) {
+      yrInput.value = String(parsed.dominantYear || new Date().getFullYear());
+      updateImportTargetYearHint();
+    }
 
     var modal = document.getElementById('importModal');
     modal.classList.remove('hidden');
@@ -2338,16 +2414,24 @@
     var modeRadio = document.querySelector('input[name="importMode"]:checked');
     var mode = modeRadio ? modeRadio.value : 'upsert';
     var stages = pendingImportResult.detectedSheets.map(function (s) { return s.stage; });
+    var yrInput = document.getElementById('importTargetYear');
+    var targetYear = yrInput ? Number(yrInput.value) : (pendingImportResult.dominantYear || new Date().getFullYear());
+    if (!targetYear || targetYear < 2000 || targetYear > 2100) {
+      showToast('Masukkan 4 digit Tahun File Spreadsheet yang valid sebelum menyimpan.', 'error');
+      return;
+    }
+
     var btn = document.getElementById('btnSyncToSheets');
     btn.disabled = true;
 
-    window.API.importBatch(mode, pendingImportResult.cases, stages)
+    window.API.importBatch(mode, pendingImportResult.cases, stages, targetYear)
       .then(function (res) {
         btn.disabled = false;
         closeImportModal();
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
           allCases = sesudah.data.cases;
+          syncServerArchiveMeta(sesudah.data);
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
           populateYearSelectors();
@@ -2379,7 +2463,7 @@
     if (connPill) {
       connPill.innerHTML = live
         ? '<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span class="text-emerald-700 font-semibold">Live Google Sheets</span>'
-        : '<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Mode Preview Lokal</span>';
+        : '<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Mode Data Contoh Anonim</span>';
     }
     setPwVisibility('loginPassword', false);
     var modal = document.getElementById('loginModal');
@@ -2726,12 +2810,91 @@
     return chars.join('');
   }
 
+  function renderAdminYearFilesUI(info) {
+    syncServerArchiveMeta(info);
+    var modeBadge = document.getElementById('adminArchiveModeBadge');
+    var folderLink = document.getElementById('adminFolderLink');
+    var migrateBox = document.getElementById('adminMigrateBox');
+    var migrateDesc = document.getElementById('adminMigrateDesc');
+    var countEl = document.getElementById('adminYearFilesCount');
+    var listEl = document.getElementById('adminYearFilesList');
+
+    var files = Array.isArray(info.yearFiles) ? info.yearFiles : [];
+    var isMulti = info.modeArsip === 'per_tahun' && files.length > 0;
+
+    if (modeBadge) {
+      if (isMulti) {
+        modeBadge.textContent = 'File Terpisah Per Tahun (' + files.length + ' file)';
+        modeBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800';
+      } else {
+        modeBadge.textContent = '1 File Induk (Belum Dipisah)';
+        modeBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+      }
+    }
+
+    if (folderLink) {
+      if (isValidHttpUrl(info.rootFolderUrl)) {
+        folderLink.href = info.rootFolderUrl;
+        folderLink.classList.remove('hidden');
+      } else {
+        folderLink.classList.add('hidden');
+      }
+    }
+
+    if (migrateBox) {
+      var showMigrate = !isMulti && Number(info.legacyRowCount || 0) > 0;
+      migrateBox.classList.toggle('hidden', !showMigrate);
+      if (showMigrate && migrateDesc) {
+        migrateDesc.textContent = 'Terdapat ' + info.legacyRowCount + ' baris perkara tergabung di Spreadsheet induk. Klik tombol di bawah untuk memecahnya otomatis menjadi file Google Sheets terpisah per tahun di Drive (arsip di file induk tidak dihapus).';
+      }
+    }
+
+    if (countEl) countEl.textContent = files.length + ' file';
+    if (listEl) {
+      if (files.length === 0) {
+        listEl.innerHTML = '<p class="text-[11px] text-slate-500 italic">Belum ada file terpisah per tahun. Klik "Pisahkan ke File Per Tahun Sekarang" atau import Excel / buat file tahun di bawah.</p>';
+      } else {
+        listEl.innerHTML = files.map(function (f) {
+          var errBadge = f.error ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Gagal buka</span>' : '';
+          var c = f.counts || {};
+          var sub = (f.total || 0) + ' baris (' + (c.Banding || 0) + ' Bnd • ' + (c.Kasasi || 0) + ' Kas • ' + (c.PK || 0) + ' PK • ' + (c.Eksekusi || 0) + ' Eks)';
+          return '<div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-[#E6ECF2]">' +
+            '<div class="min-w-0">' +
+              '<div class="flex items-center gap-1.5 flex-wrap">' +
+                '<span class="px-2 py-0.5 rounded-md bg-[#0B1F3A] text-white text-[10px] font-bold tabular-nums">' + escapeHtml(f.tahun) + '</span>' +
+                '<span class="font-semibold text-[#10203A] truncate">' + escapeHtml(f.namaFile) + '</span>' +
+                errBadge +
+              '</div>' +
+              '<p class="text-[10.5px] text-slate-500 mt-0.5 tabular-nums">' + escapeHtml(sub) + '</p>' +
+            '</div>' +
+            (isValidHttpUrl(f.url)
+              ? '<a href="' + escapeHtml(f.url) + '" target="_blank" rel="noopener" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EDFBFB] hover:bg-[#D2F4F3] text-[#0B6F78] text-[11px] font-semibold">' +
+                  '<span>Buka</span><i data-lucide="external-link" class="w-3 h-3"></i>' +
+                '</a>'
+              : '<span class="shrink-0 inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 text-[11px] font-semibold" title="Tautan file tidak tersedia">Tanpa tautan</span>') +
+          '</div>';
+        }).join('');
+      }
+    }
+    refreshIcons();
+  }
+
   function loadAdminServerInfo() {
     window.API.call('admin.info', {}, { silent: true })
       .then(function (info) {
         document.getElementById('adminSheetMeta').textContent =
-          (info.spreadsheetName || 'Spreadsheet') + ' • Total ' + info.counts.total + ' perkara • Versi cache: ' + (info.cacheVersion || '-');
-        document.getElementById('adminSheetLink').href = info.spreadsheetUrl || '#';
+          (info.spreadsheetName || 'Spreadsheet') + ' • Total ' + info.counts.total + ' perkara • API v' + (info.version || '-') + ' • Cache: ' + (info.cacheVersion || '-');
+        var sheetLink = document.getElementById('adminSheetLink');
+        if (sheetLink) {
+          if (isValidHttpUrl(info.spreadsheetUrl)) {
+            sheetLink.href = info.spreadsheetUrl;
+            sheetLink.classList.remove('hidden');
+          } else {
+            sheetLink.href = '#';
+            sheetLink.classList.add('hidden');
+          }
+        }
+        renderAdminYearFilesUI(info);
       })
       .catch(function () { /* ignore */ });
   }
@@ -2824,7 +2987,7 @@
     isPreviewOverride = false;
     var opts = window.API.isLiveMode() ? { force: true, hardRefresh: isAdmin(), resetOverride: true } : { resetOverride: true };
     loadData(opts).then(function (ok) {
-      if (ok) showToast(window.API.isLiveMode() ? 'Data disegarkan dari Google Sheets.' : 'Data preview dikembalikan ke bawaan.', 'success');
+      if (ok) showToast(window.API.isLiveMode() ? 'Data disegarkan dari Google Sheets.' : 'Data contoh anonim dikembalikan ke bawaan.', 'success');
     });
   }
 
@@ -3422,6 +3585,91 @@
     });
 
     document.getElementById('btnRefreshAudit').addEventListener('click', loadAuditLogsModal);
+
+    // Import target year live hint
+    var impYrInput = document.getElementById('importTargetYear');
+    if (impYrInput) {
+      impYrInput.addEventListener('input', updateImportTargetYearHint);
+      impYrInput.addEventListener('change', updateImportTargetYearHint);
+    }
+
+    // Migrasi 1 klik dari Spreadsheet induk ke file terpisah per tahun
+    var btnMigrate = document.getElementById('btnMigrateYearFiles');
+    if (btnMigrate) {
+      btnMigrate.addEventListener('click', function () {
+        var msgEl = document.getElementById('adminMigrateMsg');
+        btnMigrate.disabled = true;
+        btnMigrate.classList.add('opacity-60');
+        showFormMsg(msgEl, 'warning', 'Memecah data ke file Google Sheets per tahun di Drive… Mohon tunggu.');
+        window.API.migrateYearFiles(false)
+          .then(function (res) {
+            btnMigrate.disabled = false;
+            btnMigrate.classList.remove('opacity-60');
+            var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
+            if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
+              allCases = sesudah.data.cases;
+              syncServerArchiveMeta(sesudah.data);
+              lastSyncText = sesudah.data.lastSync || '';
+              populateYearSelectors();
+              refreshAllViews();
+              updateConnectionUI();
+            } else {
+              loadData({ force: true });
+            }
+            var m = (res && res.data && res.data.message) || 'Migrasi ke file per tahun selesai!';
+            showFormMsg(msgEl, 'success', m);
+            showToast(m, 'success');
+            loadAdminServerInfo();
+          })
+          .catch(function (err) {
+            btnMigrate.disabled = false;
+            btnMigrate.classList.remove('opacity-60');
+            showFormMsg(msgEl, 'error', err.message || 'Gagal menjalankan migrasi file per tahun.');
+          });
+      });
+    }
+
+    // Form tambah / hubungkan file Google Sheets per tahun
+    var yfForm = document.getElementById('yearFileCreateForm');
+    if (yfForm) {
+      yfForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var msgEl = document.getElementById('yfFormMsg');
+        var yrVal = Number(document.getElementById('yfTahunInput').value);
+        var sidVal = document.getElementById('yfSheetIdInput').value.trim();
+        if (!yrVal || yrVal < 2000 || yrVal > 2100) {
+          showFormMsg(msgEl, 'error', 'Masukkan 4 digit tahun yang valid (mis. 2027).');
+          return;
+        }
+        var btn = document.getElementById('btnCreateYearFile');
+        btn.disabled = true;
+        btn.classList.add('opacity-60');
+        window.API.createYearFile(yrVal, sidVal)
+          .then(function (res) {
+            btn.disabled = false;
+            btn.classList.remove('opacity-60');
+            yfForm.reset();
+            var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
+            if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
+              allCases = sesudah.data.cases;
+              syncServerArchiveMeta(sesudah.data);
+              lastSyncText = sesudah.data.lastSync || '';
+              populateYearSelectors();
+              refreshAllViews();
+              updateConnectionUI();
+            }
+            var m = (res && res.data && res.data.message) || ('File tahun ' + yrVal + ' siap.');
+            showFormMsg(msgEl, 'success', m);
+            showToast(m, 'success');
+            loadAdminServerInfo();
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            btn.classList.remove('opacity-60');
+            showFormMsg(msgEl, 'error', err.message || 'Gagal membuat/menghubungkan file tahun.');
+          });
+      });
+    }
 
     // Tutup modal klik backdrop atau tombol Escape
     ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'adminModal'].forEach(function (mid) {
