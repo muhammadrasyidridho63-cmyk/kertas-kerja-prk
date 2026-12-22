@@ -419,3 +419,10 @@ body {
     border: 1px solid #DDE4EC !important;
   }
 }
+
+/* P0 v3.2.1: elemen admin yang disembunyikan di Mode Publik harus benar-benar hilang,
+   mengalahkan display:flex pada .nav-item/.quick-action-item di atas. */
+.nav-item.hidden,
+.quick-action-item.hidden {
+  display: none !important;
+}

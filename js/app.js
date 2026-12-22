@@ -271,6 +271,35 @@
     return !!(window.API.getToken() && window.API.getUser());
   }
 
+  // Gerbang P0: aksi admin tidak boleh jalan di Mode Publik.
+  function requireAdmin(aksi) {
+    if (isAdmin()) return true;
+    showToast('Masuk sebagai Admin terlebih dahulu untuk ' + aksi + '.', 'warning');
+    openLoginModal();
+    return false;
+  }
+
+  // Tampilkan URL GAS termasker: host + 6 karakter terakhir ID deployment.
+  function maskGasUrl(url) {
+    var u = String(url || '').trim();
+    if (!u) return 'belum terhubung';
+    var host = '';
+    var tail = '';
+    try {
+      var parsed = new URL(u);
+      host = parsed.host;
+      var seg = parsed.pathname.split('/').filter(Boolean);
+      var idSeg = seg.length >= 2 ? seg[seg.length - 2] : (seg[0] || '');
+      tail = idSeg.slice(-6);
+    } catch (e) {
+      var m = u.match(/^https?:\/\/([^/]+)\/(.+)$/i);
+      if (!m) return 'URL tersimpan (termasker)';
+      host = m[1];
+      tail = m[2].replace(/\/exec.*$/i, '').slice(-6);
+    }
+    return host + '/\u2026' + tail + '/exec';
+  }
+
   // =========================================================================
   // PENGATURAN BRANDING HEADER & FOOTER (LOCALSTORAGE + GOOGLE SHEETS)
   // =========================================================================
@@ -617,6 +646,16 @@
     if (navLoginBtn) navLoginBtn.classList.toggle('hidden', logged);
     document.getElementById('btnAddCaseTable').classList.toggle('hidden', !logged);
     document.getElementById('thAdminActions').classList.toggle('hidden', !logged);
+    // P0: pengaturan, ekspor, dan impor hanya tampil untuk admin.
+    ['btnNavSettings', 'btnSidebarPromo', 'ddAdminPanel', 'qaExportCsv', 'btnExportCsv', 'qaImportExcel'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.toggle('hidden', !logged);
+    });
+    var topImport = document.getElementById('btnTopImportExcel');
+    if (topImport) {
+      topImport.classList.toggle('hidden', !logged);
+      topImport.classList.toggle('sm:flex', logged);
+    }
 
     document.querySelectorAll('.admin-only-tab').forEach(function (el) {
       el.classList.toggle('hidden', !logged);
@@ -1721,6 +1760,7 @@
   // =========================================================================
   function handleExcelFileChange(e) {
     var input = e.target;
+    if (!requireAdmin('mengimpor file Excel')) { input.value = ''; return; }
     var file = input.files && input.files[0];
     if (!file) return;
 
@@ -1936,7 +1976,12 @@
   // MODAL 6: PANEL ADMIN & KONEKSI API
   // =========================================================================
   function openAdminModal(defaultTab) {
-    document.getElementById('cfgGasUrlInput').value = window.API.getConfiguredUrl();
+    if (!requireAdmin('membuka Pengaturan')) return;
+    var cfgInput = document.getElementById('cfgGasUrlInput');
+    cfgInput.value = '';
+    cfgInput.placeholder = 'Kosongkan untuk memakai URL saat ini';
+    var maskedEl = document.getElementById('cfgGasUrlMasked');
+    if (maskedEl) maskedEl.textContent = 'URL saat ini: ' + maskGasUrl(window.API.getConfiguredUrl()) + ' (termasker).';
     document.getElementById('connTestResult').classList.add('hidden');
     switchAdminTab(defaultTab || 'koneksi');
 
@@ -1957,6 +2002,7 @@
   }
 
   function switchAdminTab(tabId) {
+    if (!requireAdmin('membuka Pengaturan')) { closeAdminModal(); return; }
     var adminOnly = ['header', 'footer', 'sandi', 'users', 'audit'];
     if (adminOnly.indexOf(tabId) !== -1 && !isAdmin()) tabId = 'koneksi';
     document.querySelectorAll('.admin-tab').forEach(function (b) {
@@ -2070,6 +2116,12 @@
 
   // ---------- SIMPAN BRANDING (lokal 0 ms + Google Sheets) ----------
   function saveBranding(partial, msgEl, btn) {
+    if (!isAdmin()) {
+      showFormMsg(msgEl, 'error', 'Masuk sebagai Admin terlebih dahulu untuk menyimpan pengaturan tampilan.');
+      showToast('Masuk sebagai Admin terlebih dahulu untuk menyimpan pengaturan tampilan.', 'warning');
+      openLoginModal();
+      return Promise.resolve(false);
+    }
     var merged = sanitizeBranding(Object.assign({}, branding, partial));
     if (merged.logoUrl && !isValidHttpUrl(merged.logoUrl)) {
       showFormMsg(msgEl, 'error', 'URL logo harus diawali http:// atau https://');
@@ -2276,6 +2328,7 @@
   // EXPORT CSV
   // =========================================================================
   function exportFilteredCSV() {
+    if (!requireAdmin('mengekspor CSV')) return;
     var filtered = getFilteredCases();
     if (filtered.length === 0) {
       showToast('Tidak ada data untuk diekspor.', 'error');
@@ -2588,7 +2641,7 @@
         var u = window.API.getConfiguredUrl();
         if (!u) {
           box.className = 'p-3 rounded-xl text-[11.5px] font-medium bg-amber-50 text-amber-800 border border-amber-200';
-          box.textContent = 'URL Google Apps Script belum diatur. Klik ikon colokan untuk mengisi URL.';
+          box.textContent = 'Backend Google Apps Script belum terhubung. Hubungi Administrator untuk memeriksa pengaturan koneksi.';
           box.classList.remove('hidden');
           return;
         }
@@ -2628,10 +2681,11 @@
     });
 
     document.getElementById('btnTestConn').addEventListener('click', function () {
-      var u = document.getElementById('cfgGasUrlInput').value.trim();
+      if (!requireAdmin('menguji koneksi server')) return;
+      var u = document.getElementById('cfgGasUrlInput').value.trim() || window.API.getConfiguredUrl();
       var box = document.getElementById('connTestResult');
       box.className = 'p-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-600';
-      box.textContent = 'Menguji koneksi ke ' + u + '...';
+      box.textContent = 'Menguji koneksi ke ' + maskGasUrl(u) + '...';
       box.classList.remove('hidden');
       window.API.pingUrl(u)
         .then(function (data) {
@@ -2645,24 +2699,33 @@
     });
 
     document.getElementById('btnSaveConn').addEventListener('click', function () {
+      if (!requireAdmin('menyimpan pengaturan koneksi')) return;
       var u = document.getElementById('cfgGasUrlInput').value.trim();
+      if (!u) {
+        showToast('URL saat ini tetap dipakai (' + maskGasUrl(window.API.getConfiguredUrl()) + '). Isi kolom hanya bila mengganti URL.', 'warning');
+        return;
+      }
       window.API.setOverrideUrl(u);
       window.API.clearSession();
       isPreviewOverride = false;
       updateAuthUI();
       closeAdminModal();
       loadData({ force: true, resetOverride: true }).then(function () {
-        showToast(u ? 'URL API disimpan & data dimuat dari Google Sheets.' : 'URL override dikosongkan, kembali ke Mode Preview Lokal.', 'success');
+        showToast('URL API disimpan & data dimuat dari Google Sheets.', 'success');
       });
     });
 
     document.getElementById('btnClearOverrideConn').addEventListener('click', function () {
+      if (!requireAdmin('mereset pengaturan koneksi')) return;
       window.API.setOverrideUrl('');
-      document.getElementById('cfgGasUrlInput').value = window.API.getConfiguredUrl();
+      document.getElementById('cfgGasUrlInput').value = '';
+      var maskedEl2 = document.getElementById('cfgGasUrlMasked');
+      if (maskedEl2) maskedEl2.textContent = 'URL saat ini: ' + maskGasUrl(window.API.getConfiguredUrl()) + ' (termasker).';
       showToast('Override URL browser direset ke konfigurasi config.js.', 'success');
     });
 
     document.getElementById('btnClearServerCache').addEventListener('click', function () {
+      if (!requireAdmin('membersihkan cache server')) return;
       window.API.call('cache.clear', {})
         .then(function (r) {
           window.API.clearSwrCache();

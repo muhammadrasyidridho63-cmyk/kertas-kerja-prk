@@ -53,7 +53,7 @@
   <!-- SheetJS (xlsx) dengan fallback dinamis di excel-parser.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=3.2.0" />
+  <link rel="stylesheet" href="css/style.css?v=3.2.1" />
 </head>
 <body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
@@ -168,7 +168,7 @@
           </span>
         </button>
 
-        <button type="button" id="btnNavSettings" class="nav-item">
+        <button type="button" id="btnNavSettings" class="nav-item hidden">
           <span class="flex items-center gap-2.5 min-w-0">
             <i data-lucide="settings" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Pengaturan</span>
@@ -189,7 +189,7 @@
             <i data-lucide="file-plus-2" class="w-4 h-4 shrink-0"></i>
             <span>Tambah Perkara</span>
           </button>
-          <label for="excelUpload" class="quick-action-item">
+          <label for="excelUpload" id="qaImportExcel" class="quick-action-item hidden">
             <i data-lucide="file-spreadsheet" class="w-4 h-4 shrink-0"></i>
             <span>Import Excel (.xlsx)</span>
           </label>
@@ -197,7 +197,7 @@
             <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
             <span>Segarkan Data</span>
           </button>
-          <button id="qaExportCsv" type="button" class="quick-action-item">
+          <button id="qaExportCsv" type="button" class="quick-action-item hidden">
             <i data-lucide="download" class="w-4 h-4 shrink-0"></i>
             <span>Export CSV</span>
           </button>
@@ -222,7 +222,7 @@
         <button
           id="btnSidebarPromo"
           type="button"
-          class="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-[#0B1F3A] text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+          class="hidden w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-[#0B1F3A] text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
         >
           <span id="sidebarPromoBtnText">Atur Koneksi API</span>
           <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
@@ -290,7 +290,8 @@
 
         <label
           for="excelUpload"
-          class="hidden sm:flex w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 items-center justify-center transition-colors cursor-pointer"
+          id="btnTopImportExcel"
+          class="hidden w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 items-center justify-center transition-colors cursor-pointer"
           title="Import File Excel (.xlsx)"
         >
           <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
@@ -325,7 +326,7 @@
               <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
               <span>Login Admin</span>
             </button>
-            <button id="ddAdminPanel" type="button" class="w-full px-4 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer">
+            <button id="ddAdminPanel" type="button" class="hidden w-full px-4 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer">
               <i data-lucide="settings" class="w-3.5 h-3.5"></i>
               <span>Koneksi API &amp; Pengaturan</span>
             </button>
@@ -656,7 +657,7 @@
               <i data-lucide="plus" class="w-4 h-4"></i>
               <span>Tambah Perkara</span>
             </button>
-            <button id="btnExportCsv" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">
+            <button id="btnExportCsv" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">
               <i data-lucide="download" class="w-4 h-4"></i>
               <span>Export CSV (<span id="exportCount">0</span>)</span>
             </button>
@@ -1144,12 +1145,12 @@
             <!-- Kotak Notifikasi / Status -->
             <div class="w-full space-y-2.5 mb-3">
               <div id="loginModeWarning" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11.5px] text-amber-900 leading-relaxed">
-                Backend Google Apps Script belum terhubung. Klik ikon <strong>colokan (Atur URL API)</strong> di atas terlebih dahulu.
+                Backend Google Apps Script belum terhubung. Hubungi Administrator untuk memeriksa pengaturan koneksi.
               </div>
               <div id="loginError" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700"></div>
               <div id="loginStatusInfo" class="hidden p-3 rounded-xl text-[11.5px] font-medium"></div>
               <div id="loginForgotHint" class="hidden p-3 rounded-xl bg-[#EDFBFB] border border-[#CBEFEE] text-[11.5px] text-[#0B6F78] leading-relaxed">
-                <strong>Lupa kata sandi admin?</strong> Jalankan fungsi <code class="font-mono bg-white/90 px-1 py-0.5 rounded">resetPasswordAdmin()</code> pada file <strong>07_Setup.gs</strong> di editor Google Apps Script, atau hubungi Administrator utama.
+                <strong>Lupa kata sandi admin?</strong> Hubungi Administrator utama untuk mengatur ulang kata sandi Anda.
               </div>
             </div>
 
@@ -1261,8 +1262,9 @@
         <div id="atab-koneksi" class="admin-tab-pane space-y-4">
           <div class="space-y-2">
             <label for="cfgGasUrlInput" class="block text-xs font-bold text-[#10203A]">URL Web App Google Apps Script (/exec)</label>
-            <input id="cfgGasUrlInput" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
-            <p class="text-[11px] text-slate-500">URL ini disimpan di browser ini sebagai pengaturan cepat. Untuk deploy permanen bagi semua pengguna, tempelkan URL yang sama ke <code>frontend/js/config.js</code>.</p>
+            <input id="cfgGasUrlInput" type="url" placeholder="Kosongkan untuk memakai URL saat ini" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-mono focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            <p id="cfgGasUrlMasked" class="text-[11px] text-slate-500"></p>
+            <p class="text-[11px] text-slate-500">Kosongkan kolom untuk tetap memakai URL saat ini. Isi hanya bila mengganti URL; URL pengganti disimpan di browser ini sebagai pengaturan cepat. Untuk deploy permanen bagi semua pengguna, tempelkan URL yang sama ke <code>frontend/js/config.js</code>.</p>
           </div>
           <div id="connTestResult" class="hidden p-3 rounded-xl text-xs font-medium"></div>
           <div class="flex items-center gap-2 flex-wrap">
@@ -1586,11 +1588,11 @@
   </div>
 
   <!-- Scripts -->
-  <script src="js/config.js?v=3.2.0"></script>
-  <script src="js/seed-fallback.js?v=3.2.0"></script>
-  <script src="js/api.js?v=3.2.0"></script>
-  <script src="js/excel-parser.js?v=3.2.0"></script>
-  <script src="js/analytics.js?v=3.2.0"></script>
-  <script src="js/app.js?v=3.2.0"></script>
+  <script src="js/config.js?v=3.2.1"></script>
+  <script src="js/seed-fallback.js?v=3.2.1"></script>
+  <script src="js/api.js?v=3.2.1"></script>
+  <script src="js/excel-parser.js?v=3.2.1"></script>
+  <script src="js/analytics.js?v=3.2.1"></script>
+  <script src="js/app.js?v=3.2.1"></script>
 </body>
 </html>
