@@ -181,7 +181,7 @@
     brandTitle: 'PTUN.PLG',
     brandSub: 'Kertas Kerja Perkara',
     logoUrl: '',
-    headerTitle: 'Dashboard Kertas Kerja Perkara',
+    headerTitle: 'Dasbor Kertas Kerja Perkara',
     headerSubtitle: 'Ringkasan eksekutif perkara Banding, Kasasi, PK & Eksekusi — PTUN Palembang.',
     showAdminGreeting: true,
     showGlobalSearch: true,
@@ -201,7 +201,7 @@
   var serverLegacyRowCount = 0;
   var branding = loadLocalBranding();
   var isPreviewOverride = false;
-  var lastSourceLabel = 'Preview Lokal';
+  var lastSourceLabel = 'Pratinjau Lokal';
   var lastSyncText = '';
   var activeView = 'dashboard'; // 'dashboard' | 'cases' | 'carryover' | 'qc' | 'audit'
   var activeYearFilter = 'ALL';
@@ -220,6 +220,9 @@
   var dataLoadError = '';
   var doughnutMode = 'stage'; // 'stage' (default 4 warna seperti referensi) | 'status'
   var sesiStatus = 'publik'; // 'publik' | 'memeriksa' | 'terverifikasi' | 'belum-terverifikasi'
+  var tablePage = 1;
+  var TABLE_PAGE_SIZE = 25;
+  var metricsCache = { sumber: null, hasil: {} };
 
   var currentModalCase = null;
   var editingCase = null;
@@ -278,6 +281,63 @@
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons();
     }
+  }
+
+  // Tunda render pencarian sampai pengguna berhenti mengetik sebentar.
+  function debounce(fn, jedaMs) {
+    var timer = null;
+    return function () {
+      var konteks = this;
+      var args = arguments;
+      clearTimeout(timer);
+      timer = setTimeout(function () { fn.apply(konteks, args); }, jedaMs || 250);
+    };
+  }
+
+  // Metrik yang sama dalam satu siklus render dihitung sekali saja.
+  // Cache dibuang otomatis saat array allCases diganti data baru.
+  function hitungMetrik(cases, trendYear) {
+    if (metricsCache.sumber !== allCases) metricsCache = { sumber: allCases, hasil: {} };
+    var kunci = [cases.length, activeYearFilter, activeStatusFilter, trendYear,
+      cases.length ? cases[0].id : '', cases.length ? cases[cases.length - 1].id : ''].join('|');
+    if (!metricsCache.hasil[kunci]) {
+      metricsCache.hasil[kunci] = window.Analytics.computeMetrics(cases, trendYear);
+    }
+    return metricsCache.hasil[kunci];
+  }
+
+  // Pengelola modal bersama: fokus awal, Escape, dan kembalikan fokus.
+  var modalPemicu = {};
+  var modalTerbuka = [];
+  function bukaModal(id, pemilihFokus) {
+    var modal = document.getElementById(id);
+    if (!modal) return;
+    if (modalTerbuka.indexOf(id) === -1) modalPemicu[id] = document.activeElement;
+    modal.classList.remove('hidden');
+    if (id !== 'loginModal') modal.classList.add('flex');
+    if (modalTerbuka.indexOf(id) === -1) modalTerbuka.push(id);
+    setTimeout(function () {
+      var tujuan = pemilihFokus ? modal.querySelector(pemilihFokus) : null;
+      if (!tujuan) tujuan = modal.querySelector('[data-autofocus], input:not([type="hidden"]), select, textarea, button:not([disabled])');
+      if (tujuan) tujuan.focus();
+    }, 30);
+  }
+  function tutupModal(id) {
+    var modal = document.getElementById(id);
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    modalTerbuka = modalTerbuka.filter(function (x) { return x !== id; });
+    var pemicu = modalPemicu[id];
+    delete modalPemicu[id];
+    if (pemicu && document.contains(pemicu) && typeof pemicu.focus === 'function') pemicu.focus();
+  }
+  function modalTeratas() {
+    for (var i = modalTerbuka.length - 1; i >= 0; i--) {
+      var el = document.getElementById(modalTerbuka[i]);
+      if (el && !el.classList.contains('hidden')) return el;
+    }
+    return null;
   }
 
   function isAdmin() {
@@ -468,10 +528,10 @@
 
   function getAutoFooterSyncText() {
     if (window.API.isLiveMode() && !isPreviewOverride) {
-      return 'Live Google Sheets' + (lastSyncText ? ' • Sinkron: ' + lastSyncText : '');
+      return 'Google Sheets langsung' + (lastSyncText ? ' • Sinkron: ' + lastSyncText : '');
     }
     if (isPreviewOverride) {
-      return 'Preview File Lokal: ' + lastSourceLabel;
+      return 'Pratinjau berkas lokal: ' + lastSourceLabel;
     }
     return 'Mode Data Contoh Anonim • Google Sheets REST API v2.0';
   }
@@ -678,7 +738,7 @@
       var meta = window.API.getLastMeta();
       var msInfo = meta.ms != null ? meta.ms + ' ms' + (meta.cached ? ' (cache)' : '') : 'aktif';
       dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-      txt.textContent = window.API.hasOverrideUrl() ? 'Live Google Sheets • Backend override' : 'Live Google Sheets';
+      txt.textContent = window.API.hasOverrideUrl() ? 'Google Sheets langsung • backend pengganti' : 'Google Sheets langsung';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer';
       latTxt.textContent = 'Tersambung Live ke Google Sheets • ' + msInfo;
       footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
@@ -689,13 +749,13 @@
       promoBtnText.textContent = 'Pengaturan Server';
     } else if (isPreviewOverride) {
       dot.className = 'w-2 h-2 rounded-full bg-sky-500';
-      txt.textContent = 'Preview File Excel';
+      txt.textContent = 'Pratinjau berkas Excel';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition-colors cursor-pointer';
       latTxt.textContent = 'Pratinjau lokal dari ' + lastSourceLabel + ' (belum disimpan ke Google Sheets)';
       footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
 
       promoDot.className = 'w-2 h-2 rounded-full bg-sky-200';
-      promoTitle.textContent = 'Preview File Excel';
+      promoTitle.textContent = 'Pratinjau berkas Excel';
       promoDesc.textContent = 'Menampilkan ' + allCases.length + ' baris tahapan dari ' + lastSourceLabel + '.';
       promoBtnText.textContent = 'Atur Koneksi API';
     } else {
@@ -786,7 +846,7 @@
       avatarEl.textContent = 'PB';
       avatarEl.className = 'w-8 h-8 rounded-full bg-[#0B1F3A] text-white text-xs font-bold flex items-center justify-center shrink-0';
       nameEl.textContent = 'Mode Publik';
-      roleEl.textContent = 'Login Admin';
+      roleEl.textContent = 'Masuk Admin';
       ddTitle.textContent = 'Akses Publik / Pimpinan';
       ddSub.textContent = 'Masuk sebagai Admin untuk CRUD';
       document.getElementById('adminModalSubtitle').textContent = 'Hubungkan Google Apps Script REST API';
@@ -972,7 +1032,7 @@
   }
 
   function refreshAllViews() {
-    var fullYearMetrics = window.Analytics.computeMetrics(getCasesForYearFilter(), activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter));
+    var fullYearMetrics = hitungMetrik(getCasesForYearFilter(), activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter));
 
     // Sidebar counts & notification bell (selalu tampilkan angka penuh periode aktif)
     document.getElementById('navBadgeBanding').textContent = fullYearMetrics.byStage.Banding.total;
@@ -1006,13 +1066,13 @@
   function refreshDashboard() {
     var scoped = getDashboardScopedCases();
     var trendY = activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter);
-    var m = window.Analytics.computeMetrics(scoped, trendY);
+    var m = hitungMetrik(scoped, trendY);
 
     // 1. 4 Kartu KPI + Ring Gauge
     document.getElementById('kpiTotal').textContent = m.total;
     var kpiTotalSub = document.getElementById('kpiTotalSub');
     kpiTotalSub.textContent =
-      m.byStage.Banding.total + ' Bnd • ' + m.byStage.Kasasi.total + ' Kas • ' + m.byStage.PK.total + ' PK • ' + m.byStage.Eksekusi.total + ' Eks • ' + m.uniqueCaseCount + ' nomor unik';
+      m.byStage.Banding.total + ' Banding • ' + m.byStage.Kasasi.total + ' Kasasi • ' + m.byStage.PK.total + ' PK • ' + m.byStage.Eksekusi.total + ' Eksekusi • ' + m.uniqueCaseCount + ' nomor unik';
     kpiTotalSub.title = 'Total adalah baris tahapan (satu nomor perkara bisa muncul di beberapa tahapan); ' + m.uniqueCaseCount + ' nomor perkara unik pada cakupan filter ini.';
 
     document.getElementById('kpiProses').textContent = m.proses;
@@ -1591,11 +1651,25 @@
 
     document.getElementById('exportCount').textContent = filtered.length;
     updateSortIndicators();
+    var totalHalaman = Math.max(1, Math.ceil(filtered.length / TABLE_PAGE_SIZE));
+    if (tablePage > totalHalaman) tablePage = totalHalaman;
+    if (tablePage < 1) tablePage = 1;
+    var awalHalaman = (tablePage - 1) * TABLE_PAGE_SIZE;
+    var halamanIni = filtered.slice(awalHalaman, awalHalaman + TABLE_PAGE_SIZE);
+    var infoHalaman = document.getElementById('tablePageInfo');
+    if (infoHalaman) infoHalaman.textContent = 'Halaman ' + tablePage + ' dari ' + totalHalaman;
+    var btnPrev = document.getElementById('btnTablePrev');
+    var btnNext = document.getElementById('btnTableNext');
+    if (btnPrev) btnPrev.disabled = tablePage <= 1;
+    if (btnNext) btnNext.disabled = tablePage >= totalHalaman;
+
     document.getElementById('tableSummaryText').textContent = dataLoadState === 'loading' && allCases.length === 0
       ? 'Memuat data…'
       : dataLoadState === 'error' && allCases.length === 0
-        ? 'Data gagal dimuat dari backend — bukan 0 perkara.'
-        : 'Menampilkan ' + filtered.length + ' dari ' + yearCases.length + ' baris tahapan';
+        ? 'Data gagal dimuat dari server — bukan 0 perkara.'
+        : filtered.length === 0
+          ? 'Menampilkan 0 dari ' + yearCases.length + ' baris tahapan'
+          : 'Menampilkan ' + (awalHalaman + 1) + '–' + (awalHalaman + halamanIni.length) + ' dari ' + filtered.length + ' baris hasil saringan (' + yearCases.length + ' baris tahapan)';
 
     if (filtered.length === 0) {
       tbody.innerHTML = '';
@@ -1604,7 +1678,8 @@
     }
     emptyState.classList.add('hidden');
 
-    tbody.innerHTML = filtered.map(function (c, idx) {
+    tbody.innerHTML = halamanIni.map(function (c, idxHalaman) {
+      var idx = awalHalaman + idxHalaman;
       var meta = STAGE_META[c.stage] || STAGE_META.Banding;
       var durPutus = window.Analytics.diffDays(c.daftar, c.putus);
       var durKirim = window.Analytics.diffDays(c.daftar, c.kirim);
@@ -1621,8 +1696,8 @@
       var adminTd = showAdmin
         ? '<td class="py-2.5 px-2.5 text-center whitespace-nowrap no-print" data-stop-row="1">' +
             '<div class="inline-flex items-center gap-1">' +
-              '<button type="button" data-edit-id="' + escapeHtml(c.id) + '" class="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#2E7CF6] cursor-pointer" title="Edit perkara"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>' +
-              '<button type="button" data-del-id="' + escapeHtml(c.id) + '" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-[#F05A4A] cursor-pointer" title="Hapus perkara"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
+              '<button type="button" data-edit-id="' + escapeHtml(c.id) + '" class="p-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#2E7CF6] cursor-pointer tombol-ikon-sentuh" title="Ubah perkara" aria-label="Ubah perkara ' + escapeHtml(c.noPerkara) + '"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>' +
+              '<button type="button" data-del-id="' + escapeHtml(c.id) + '" class="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-[#F05A4A] cursor-pointer tombol-ikon-sentuh" title="Hapus perkara" aria-label="Hapus perkara ' + escapeHtml(c.noPerkara) + '"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
             '</div>' +
           '</td>'
         : '';
@@ -1666,13 +1741,13 @@
     document.getElementById('carryoverViewTitle').textContent = 'Sisa Tahun Sebelumnya (Acuan ' + coYear + ')';
     document.getElementById('carryoverViewSub').textContent =
       'Perkara terdaftar tahun ≤ ' + (coYear - 1) + ' yang belum putus sebelum 1 Jan ' + coYear + ' dan terbawa menjadi beban kerja tahun ' + coYear + '.';
-    document.getElementById('btnCoJumpDashboardText').textContent = 'Lihat Beban ' + coYear + ' di Dashboard';
+    document.getElementById('btnCoJumpDashboardText').textContent = 'Lihat Beban ' + coYear + ' di Dasbor';
 
     // 3 Kartu KPI Sisa
     document.getElementById('coKpiUnsettledLabel').textContent = 'Belum Putus di Tahun ' + coYear;
     document.getElementById('coKpiUnsettled').textContent = sum.unsettled.length;
     document.getElementById('coKpiUnsettledSub').textContent =
-      sum.byStageUnsettled.Banding + ' Bnd • ' + sum.byStageUnsettled.Kasasi + ' Kas • ' + sum.byStageUnsettled.PK + ' PK • ' + sum.byStageUnsettled.Eksekusi + ' Eks';
+      sum.byStageUnsettled.Banding + ' Banding • ' + sum.byStageUnsettled.Kasasi + ' Kasasi • ' + sum.byStageUnsettled.PK + ' PK • ' + sum.byStageUnsettled.Eksekusi + ' Eksekusi';
 
     document.getElementById('coKpiSettledLabel').textContent = 'Putus di Tahun ' + coYear;
     document.getElementById('coKpiSettled').textContent = sum.settledInYear.length;
@@ -1831,7 +1906,7 @@
   // RENDER VIEW 3: AUDIT & QC WORKSPACE
   // =========================================================================
   function renderQcWorkspace() {
-    var m = window.Analytics.computeMetrics(getCasesForYearFilter(), activeTrendYear);
+    var m = hitungMetrik(getCasesForYearFilter(), activeTrendYear);
     var sumBadge = document.getElementById('qcViewSummary');
     sumBadge.textContent = m.qcFindings.length + ' Temuan QC • ' + m.completionNotes.length + ' Perlu Dilengkapi/Verifikasi • ' + m.waitingReturn.length + ' Tunggu Berkas';
 
@@ -2115,16 +2190,12 @@
 
     document.getElementById('modalAdminActions').classList.toggle('hidden', !isAdmin());
 
-    var modal = document.getElementById('caseModal');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    bukaModal('caseModal', '#btnCloseModal');
     refreshIcons();
   }
 
   function closeCaseModal() {
-    var modal = document.getElementById('caseModal');
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
+    tutupModal('caseModal');
     currentModalCase = null;
   }
 
@@ -2191,16 +2262,12 @@
       renderDynamicFormFields(defStage, {});
     }
 
-    var modal = document.getElementById('caseFormModal');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    bukaModal('caseFormModal');
     refreshIcons();
   }
 
   function closeCaseForm() {
-    var modal = document.getElementById('caseFormModal');
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
+    tutupModal('caseFormModal');
     editingCase = null;
   }
 
@@ -2371,16 +2438,12 @@
     var fileLabel = c.tahunBuku ? (' (File Tahun ' + escapeHtml(c.tahunBuku) + ')') : '';
     document.getElementById('deleteModalText').innerHTML =
       'Anda akan menghapus perkara <strong>' + escapeHtml(c.noPerkara) + '</strong> pada sheet <strong>' + escapeHtml(c.stage.toUpperCase()) + '</strong>' + fileLabel + ' dari database Google Sheets. Tindakan ini tercatat di AUDIT_LOG.';
-    var modal = document.getElementById('deleteModal');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    bukaModal('deleteModal', '#btnCancelDelete');
     refreshIcons();
   }
 
   function closeDeleteModal() {
-    var modal = document.getElementById('deleteModal');
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
+    tutupModal('deleteModal');
     deletingCase = null;
   }
 
@@ -2527,16 +2590,12 @@
       updateImportTargetYearHint();
     }
 
-    var modal = document.getElementById('importModal');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    bukaModal('importModal', '#btnCancelImport');
     refreshIcons();
   }
 
   function closeImportModal() {
-    var modal = document.getElementById('importModal');
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
+    tutupModal('importModal');
     pendingImportResult = null;
   }
 
@@ -2625,13 +2684,12 @@
     var connPill = document.getElementById('loginConnPill');
     if (connPill) {
       connPill.innerHTML = live
-        ? '<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span class="text-emerald-700 font-semibold">Live Google Sheets</span>'
+        ? '<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span class="text-emerald-700 font-semibold">Google Sheets langsung</span>'
         : '<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Mode Data Contoh Anonim</span>';
     }
     setPwVisibility('loginPassword', false);
-    var modal = document.getElementById('loginModal');
-    modal.classList.remove('hidden');
-    modal.scrollTop = 0;
+    bukaModal('loginModal', '#loginUsername');
+    document.getElementById('loginModal').scrollTop = 0;
     document.body.classList.add('overflow-hidden');
     applyBrandingUI();
     refreshIcons();
@@ -2640,8 +2698,7 @@
   }
 
   function closeLoginModal() {
-    var modal = document.getElementById('loginModal');
-    modal.classList.add('hidden');
+    tutupModal('loginModal');
     document.body.classList.remove('overflow-hidden');
   }
 
@@ -2707,16 +2764,12 @@
     document.getElementById('adminServerInfoBox').classList.toggle('hidden', !showInfo);
     if (showInfo) loadAdminServerInfo();
 
-    var modal = document.getElementById('adminModal');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    bukaModal('adminModal', defaultTab === 'sandi' ? '#cpOld' : '#btnCloseAdminModal');
     refreshIcons();
   }
 
   function closeAdminModal() {
-    var modal = document.getElementById('adminModal');
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
+    tutupModal('adminModal');
   }
 
   function switchAdminTab(tabId) {
@@ -3164,6 +3217,15 @@
   // INISIALISASI & EVENT DELEGATION
   // =========================================================================
   window.addEventListener('DOMContentLoaded', function () {
+    // PWA: cache hanya aset statis sendiri. Respons API/data perkara
+    // tidak pernah disimpan service worker.
+    if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js?v=3.5.0', { scope: './' })
+          .then(function (reg) { if (reg && reg.update) reg.update(); })
+          .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
+      });
+    }
     window.API.onAuthExpired(function (msg) {
       sesiStatus = 'publik';
       updateAuthUI();
@@ -3333,8 +3395,9 @@
 
     // Global Search & Ctrl+K
     var gSearch = document.getElementById('globalSearchInput');
-    gSearch.addEventListener('input', function (e) {
+    gSearch.addEventListener('input', debounce(function (e) {
       searchQuery = e.target.value;
+      tablePage = 1;
       document.getElementById('searchInput').value = searchQuery;
       if (searchQuery.trim().length >= 1 && activeView !== 'cases') {
         switchView('cases', 'ALL');
@@ -3342,7 +3405,7 @@
       } else if (activeView === 'cases') {
         renderTable();
       }
-    });
+    }, 250));
     document.addEventListener('keydown', function (e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -3353,6 +3416,7 @@
 
     // Filter controls (Dashboard & Cases view sinkron)
     function onYearFilterChange(e) {
+      tablePage = 1;
       activeYearFilter = e.target.value;
       activeCarryoverYear = activeYearFilter === 'ALL' ? null : Number(activeYearFilter);
       ['yearFilter', 'casesYearFilter'].forEach(function (id) {
@@ -3390,10 +3454,10 @@
     }
     var coSearchEl = document.getElementById('carryoverSearchInput');
     if (coSearchEl) {
-      coSearchEl.addEventListener('input', function (e) {
+      coSearchEl.addEventListener('input', debounce(function (e) {
         carryoverSearchQuery = e.target.value;
         renderCarryoverWorkspace();
-      });
+      }, 250));
     }
     var btnCoJumpDash = document.getElementById('btnCoJumpDashboard');
     if (btnCoJumpDash) {
@@ -3438,6 +3502,7 @@
         var key = btn.getAttribute('data-sort-key');
         if (activeSortKey === key) activeSortDir = -activeSortDir;
         else { activeSortKey = key; activeSortDir = 1; }
+        tablePage = 1;
         renderTable();
       });
     });
@@ -3450,23 +3515,33 @@
     });
     document.getElementById('statusFilterTop').addEventListener('change', function (e) {
       activeStatusFilter = e.target.value;
+      tablePage = 1;
       document.getElementById('statusFilter').value = activeStatusFilter;
       refreshAllViews();
     });
     document.getElementById('statusFilter').addEventListener('change', function (e) {
       activeStatusFilter = e.target.value;
+      tablePage = 1;
       document.getElementById('statusFilterTop').value = activeStatusFilter;
       renderTable();
     });
-    document.getElementById('searchInput').addEventListener('input', function (e) {
+    document.getElementById('searchInput').addEventListener('input', debounce(function (e) {
       searchQuery = e.target.value;
+      tablePage = 1;
       document.getElementById('globalSearchInput').value = searchQuery;
       renderTable();
+    }, 250));
+    document.getElementById('btnTablePrev').addEventListener('click', function () {
+      if (tablePage > 1) { tablePage--; renderTable(); }
+    });
+    document.getElementById('btnTableNext').addEventListener('click', function () {
+      tablePage++; renderTable();
     });
 
     document.querySelectorAll('.stage-tab').forEach(function (btn) {
       btn.addEventListener('click', function () {
         activeStageFilter = btn.getAttribute('data-stage');
+        tablePage = 1;
         switchView('cases', activeStageFilter);
       });
     });
@@ -3479,13 +3554,13 @@
       doughnutMode = 'stage';
       this.className = 'px-2 py-1 rounded-md bg-white text-[#10203A] shadow-xs cursor-pointer';
       document.getElementById('btnDoughnutStatus').className = 'px-2 py-1 rounded-md text-slate-500 hover:text-[#10203A] cursor-pointer';
-      renderDoughnutWidget(window.Analytics.computeMetrics(getDashboardScopedCases(), activeTrendYear));
+      renderDoughnutWidget(hitungMetrik(getDashboardScopedCases(), activeTrendYear));
     });
     document.getElementById('btnDoughnutStatus').addEventListener('click', function () {
       doughnutMode = 'status';
       this.className = 'px-2 py-1 rounded-md bg-white text-[#10203A] shadow-xs cursor-pointer';
       document.getElementById('btnDoughnutTahap').className = 'px-2 py-1 rounded-md text-slate-500 hover:text-[#10203A] cursor-pointer';
-      renderDoughnutWidget(window.Analytics.computeMetrics(getDashboardScopedCases(), activeTrendYear));
+      renderDoughnutWidget(hitungMetrik(getDashboardScopedCases(), activeTrendYear));
     });
 
     // Audit view buttons
@@ -3751,7 +3826,7 @@
 
     // ---------- Header & Footer: live preview + simpan + reset ----------
     var hdForm = document.getElementById('headerSettingsForm');
-    hdForm.addEventListener('input', updateHeaderPreview);
+    hdForm.addEventListener('input', debounce(updateHeaderPreview, 200));
     hdForm.addEventListener('change', updateHeaderPreview);
     hdForm.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -3767,7 +3842,7 @@
     });
 
     var ftForm = document.getElementById('footerSettingsForm');
-    ftForm.addEventListener('input', updateFooterPreview);
+    ftForm.addEventListener('input', debounce(updateFooterPreview, 200));
     ftForm.addEventListener('change', updateFooterPreview);
     ftForm.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -3895,24 +3970,33 @@
       });
     }
 
-    // Tutup modal klik backdrop atau tombol Escape
+    // Tutup modal klik backdrop, tombol Escape, dan jaga fokus di modal teratas
     ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'adminModal'].forEach(function (mid) {
       document.getElementById(mid).addEventListener('click', function (e) {
-        if (e.target.id === mid) {
-          document.getElementById(mid).classList.add('hidden');
-          document.getElementById(mid).classList.remove('flex');
-        }
+        if (e.target.id === mid) tutupModal(mid);
       });
     });
     document.addEventListener('keydown', function (e) {
+      var teratas = modalTeratas();
       if (e.key === 'Escape') {
-        ['caseModal', 'caseFormModal', 'deleteModal', 'importModal', 'adminModal'].forEach(function (mid) {
-          document.getElementById(mid).classList.add('hidden');
-          document.getElementById(mid).classList.remove('flex');
-        });
-        closeLoginModal();
-        document.getElementById('profileDropdown').classList.add('hidden');
-        closeMobileSidebar();
+        if (teratas) {
+          if (teratas.id === 'loginModal') closeLoginModal();
+          else tutupModal(teratas.id);
+        } else {
+          document.getElementById('profileDropdown').classList.add('hidden');
+          closeMobileSidebar();
+        }
+        return;
+      }
+      if (e.key === 'Tab' && teratas) {
+        var fokusabel = Array.prototype.slice.call(teratas.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(function (el) { return el.offsetParent !== null; });
+        if (!fokusabel.length) return;
+        var pertama = fokusabel[0];
+        var terakhir = fokusabel[fokusabel.length - 1];
+        if (e.shiftKey && document.activeElement === pertama) { e.preventDefault(); terakhir.focus(); }
+        else if (!e.shiftKey && document.activeElement === terakhir) { e.preventDefault(); pertama.focus(); }
       }
     });
   });

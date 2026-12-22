@@ -500,3 +500,16 @@ body {
     print-color-adjust: exact;
   }
 }
+
+/* Prioritas 2: keterbacaan dan target sentuh */
+[class~="text-[9px]"], [class~="text-[10px]"] { font-size: 11px !important; }
+[class~="text-[10.5px]"] { font-size: 11.5px !important; }
+[class~="text-[11px]"] { font-size: 11.5px !important; }
+.tombol-ikon-sentuh { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid rgba(15, 164, 164, 0.45);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .stage-tab, .co-status-tab, .admin-tab { min-height: 36px; }
+}

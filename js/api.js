@@ -247,7 +247,7 @@
     if (dataContohPromise) return dataContohPromise;
     dataContohPromise = new Promise(function (resolve) {
       var s = document.createElement('script');
-      s.src = 'js/seed-fallback.js?v=3.3.1';
+      s.src = 'js/seed-fallback.js?v=3.5.0';
       s.onload = function () {
         resolve(Array.isArray(window.SEED_FALLBACK_CASES) ? window.SEED_FALLBACK_CASES : []);
       };
@@ -302,7 +302,7 @@
           try {
             parsed = JSON.parse(text);
           } catch (e) {
-            throw new ApiError('BAD_JSON', 'Respons bukan JSON. Pastikan URL berakhiran /exec dan akses disetel "Siapa saja" (Anyone).');
+            throw new ApiError('BAD_JSON', getToken() ? 'Respons server tidak terbaca. Admin: pastikan URL berakhiran /exec dan akses Web App disetel "Siapa saja".' : 'Koneksi ke server bermasalah. Silakan coba lagi sebentar lagi.');
           }
           if (!parsed.ok && parsed.error && parsed.error.code === 'SERVER_BUSY' && attempt < 2) {
             return wait(700 * (attempt + 1)).then(function () { return send(attempt + 1); });
@@ -316,8 +316,10 @@
             return wait(600 * (attempt + 1)).then(function () { return send(attempt + 1); });
           }
           var msg = (err && err.name === 'AbortError')
-            ? 'Server tidak merespons (batas waktu 45 detik).'
-            : ((err && err.message) || 'Gagal terhubung ke server Google Apps Script.');
+            ? 'Server belum merespons. Silakan coba lagi sebentar lagi.'
+            : (getToken()
+              ? ('Gagal terhubung ke server. Detail untuk Admin: ' + ((err && err.message) || 'koneksi gagal') + '.')
+              : 'Koneksi ke server bermasalah. Silakan coba lagi sebentar lagi.');
           throw new ApiError('NETWORK_ERROR', msg);
         });
     }
