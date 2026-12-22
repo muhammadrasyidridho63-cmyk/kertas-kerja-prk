@@ -53,7 +53,7 @@
   <!-- SheetJS (xlsx) dengan fallback dinamis di excel-parser.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=3.2.3" />
+  <link rel="stylesheet" href="css/style.css?v=3.2.4" />
 </head>
 <body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
@@ -144,6 +144,14 @@
             <span class="truncate">Semua Perkara</span>
           </span>
           <span id="navBadgeAll" class="nav-badge">…</span>
+        </button>
+
+        <button type="button" data-nav-view="carryover" class="nav-item" id="btnNavCarryover" title="Perkara sisa tahun sebelumnya yang belum putus">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="calendar-clock" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Sisa Tahun Lalu</span>
+          </span>
+          <span id="navBadgeCarryover" class="nav-badge">…</span>
         </button>
 
         <button type="button" data-nav-view="qc" class="nav-item">
@@ -386,10 +394,10 @@
               <span>Reset Preview</span>
             </button>
 
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara, jadi nomor perkara lama bisa tampil bila tahapannya terdaftar/putus pada tahun itu.">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs" title="Menyaring beban kerja pada tahun terpilih: sisa perkara tahun sebelumnya yang belum putus + perkara yang daftar atau putus pada tahun tersebut.">
               <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
-              <label for="yearFilter" class="font-medium text-slate-500 whitespace-nowrap">Tahun daftar/putus tahapan:</label>
-              <select id="yearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1 max-w-full min-w-0">
+              <label for="yearFilter" class="font-medium text-slate-500 whitespace-nowrap">Beban tahun:</label>
+              <select id="yearFilter" aria-label="Filter beban tahun perkara" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1 max-w-full min-w-0">
                 <option value="ALL">Semua tahun</option>
               </select>
             </div>
@@ -504,6 +512,10 @@
                   <p id="progMasukTrendLabel" class="text-[11px] text-slate-500">Masuk (daftar) tahun tren</p>
                   <p id="progMasukTrend" class="text-sm font-bold text-[#10203A] tabular-nums">…</p>
                 </div>
+                <button type="button" id="progCarryoverBtn" data-jump-view="carryover" class="block text-left group cursor-pointer" title="Buka menu Sisa Tahun Lalu">
+                  <p id="progCarryoverLabel" class="text-[11px] text-slate-500 group-hover:text-[#0FA4A4] transition-colors">Sisa tahun lalu</p>
+                  <p id="progCarryoverVal" class="text-sm font-bold text-amber-600 group-hover:underline tabular-nums">…</p>
+                </button>
                 <div>
                   <p class="text-[11px] text-slate-500">Putus / Selesai</p>
                   <p id="progSelesai" class="text-sm font-bold text-[#0FA4A4] tabular-nums">…</p>
@@ -700,9 +712,9 @@
             </div>
 
             <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 min-w-0">
-              <label class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 w-full sm:w-auto min-w-0 text-[11px] font-medium text-slate-500" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara. Sama persis dengan filter tahun di dashboard.">
-                <span class="whitespace-nowrap">Tahun daftar/putus tahapan:</span>
-                <select id="casesYearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
+              <label class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 w-full sm:w-auto min-w-0 text-[11px] font-medium text-slate-500" title="Menyaring beban kerja pada tahun terpilih: sisa perkara tahun sebelumnya yang belum putus + perkara yang daftar atau putus pada tahun tersebut. Sama persis dengan filter tahun di dashboard.">
+                <span class="whitespace-nowrap">Beban tahun:</span>
+                <select id="casesYearFilter" aria-label="Filter beban tahun perkara" class="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
                   <option value="ALL">Semua tahun</option>
                 </select>
               </label>
@@ -756,6 +768,150 @@
           <div class="px-5 py-3 bg-[#F8FAFC] border-t border-[#E6ECF2] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
             <span id="tableSummaryText">Memuat data…</span>
             <span id="tableLatencyText" class="text-[11px] text-slate-400">Durasi dihitung otomatis dari tanggal daftar hingga tanggal putus/penetapan</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- =============================================================== -->
+      <!-- VIEW 2B: SISA PERKARA TAHUN SEBELUMNYA (CARRYOVER)              -->
+      <!-- =============================================================== -->
+      <div id="view-carryover" class="hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 id="carryoverViewTitle" class="text-xl font-extrabold text-[#10203A]">Sisa Tahun Sebelumnya</h1>
+            <p id="carryoverViewSub" class="text-xs text-slate-500 mt-0.5">
+              Daftar perkara terdaftar pada tahun sebelumnya yang belum putus dan terbawa menjadi beban tahun berjalan.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs no-print" title="Pilih tahun acuan untuk melihat sisa perkara dari tahun-tahun sebelumnya yang belum putus sebelum masuk tahun ini.">
+            <i data-lucide="calendar-clock" class="w-3.5 h-3.5 text-amber-600 shrink-0"></i>
+            <label for="carryoverYearFilter" class="font-medium text-slate-500 whitespace-nowrap">Tahun acuan:</label>
+            <select id="carryoverYearFilter" aria-label="Filter tahun acuan sisa tahun sebelumnya" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1 max-w-full min-w-0">
+              <option value="2027">Masuk 2027 (Sisa ≤ 2026)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Ringkasan 3 Kartu KPI Sisa -->
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <button type="button" data-co-status="unsettled" id="coCardUnsettled" class="crm-card p-4 sm:p-5 flex items-center gap-4 text-left border-l-4 border-l-amber-500 hover:border-[#0FA4A4]/60 transition-all cursor-pointer">
+            <div class="w-11 h-11 rounded-full bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="hourglass" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <p id="coKpiUnsettledLabel" class="text-xs font-medium text-slate-500">Belum Putus di Tahun Ini</p>
+              <p id="coKpiUnsettled" class="text-2xl font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">…</p>
+              <p id="coKpiUnsettledSub" class="text-[11px] font-semibold text-amber-600 mt-0.5 truncate">Memuat data…</p>
+            </div>
+          </button>
+
+          <button type="button" data-co-status="settled" id="coCardSettled" class="crm-card p-4 sm:p-5 flex items-center gap-4 text-left border-l-4 border-l-emerald-500 hover:border-[#0FA4A4]/60 transition-all cursor-pointer">
+            <div class="w-11 h-11 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <p id="coKpiSettledLabel" class="text-xs font-medium text-slate-500">Putus di Tahun Ini</p>
+              <p id="coKpiSettled" class="text-2xl font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">…</p>
+              <p id="coKpiSettledSub" class="text-[11px] font-semibold text-emerald-600 mt-0.5 truncate">Memuat data…</p>
+            </div>
+          </button>
+
+          <button type="button" data-co-status="all" id="coCardAll" class="crm-card p-4 sm:p-5 flex items-center gap-4 text-left border-l-4 border-l-[#0B1F3A] hover:border-[#0FA4A4]/60 transition-all cursor-pointer">
+            <div class="w-11 h-11 rounded-full bg-[#0B1F3A] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="layers" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <p id="coKpiTotalLabel" class="text-xs font-medium text-slate-500">Total Sisa Masuk</p>
+              <p id="coKpiTotal" class="text-2xl font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">…</p>
+              <p id="coKpiTotalSub" class="text-[11px] font-semibold text-slate-500 mt-0.5 truncate">Memuat data…</p>
+            </div>
+          </button>
+        </section>
+
+        <!-- Catatan Aturan Singkat -->
+        <div class="crm-card px-4 py-3 text-xs text-slate-600 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#F8FAFC]">
+          <p id="carryoverRuleText">
+            <strong class="text-[#10203A]">Aturan Sisa Tahun Lalu:</strong> Perkara/tahapan dengan tanggal daftar pada tahun sebelumnya yang belum putus sebelum awal tahun acuan. Saat tahun tersebut dipilih di Dashboard, sisa ini otomatis dihitung sebagai bagian dari beban perkara tahun berjalan.
+          </p>
+          <button type="button" id="btnCoJumpDashboard" class="no-print shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-[#0FA4A4] border border-[#CBEFEE] cursor-pointer self-start sm:self-center">
+            <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+            <span id="btnCoJumpDashboardText">Lihat Beban di Dashboard</span>
+          </button>
+        </div>
+
+        <!-- Tabel Sisa Tahun Lalu -->
+        <section class="crm-card overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-[#E6ECF2] flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-3 no-print">
+            <div class="flex items-center gap-1.5 flex-wrap" id="carryoverStatusTabs">
+              <button type="button" data-co-status="unsettled" class="co-status-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#0B1F3A] text-white">
+                Belum Putus (<span id="coTabUnsettled">0</span>)
+              </button>
+              <button type="button" data-co-status="settled" class="co-status-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
+                <span id="coTabSettledLabel">Putus di Tahun Ini</span> (<span id="coTabSettled">0</span>)
+              </button>
+              <button type="button" data-co-status="all" class="co-status-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
+                Semua Sisa (<span id="coTabAll">0</span>)
+              </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 min-w-0">
+              <select id="carryoverStageFilter" aria-label="Filter tahapan sisa tahun lalu" class="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
+                <option value="ALL">Semua Tahapan</option>
+                <option value="Banding">Banding</option>
+                <option value="Kasasi">Kasasi</option>
+                <option value="PK">Peninjauan Kembali (PK)</option>
+                <option value="Eksekusi">Eksekusi</option>
+              </select>
+
+              <div class="relative flex-1 sm:w-60">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input
+                  type="text"
+                  id="carryoverSearchInput"
+                  placeholder="Cari No. Perkara, Pemohon..."
+                  class="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E6ECF2] text-xs text-slate-800 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="w-full overflow-x-auto table-scroll-wrapper">
+            <table class="w-full table-auto text-left border-collapse">
+              <thead>
+                <tr class="bg-[#F8FAFC] border-b border-[#E6ECF2] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-3 w-10 text-center whitespace-nowrap">No</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Tahapan</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Asal Tahun</th>
+                  <th class="py-3 px-2.5 min-w-[140px]">Nomor Perkara</th>
+                  <th class="py-3 px-2.5 min-w-[165px]">Pemohon / Jenis Perkara</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Tgl Daftar</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap">Tgl Putus</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap text-center">Umur / Durasi</th>
+                  <th class="py-3 px-3 min-w-[175px]">Status di Tahun Acuan</th>
+                </tr>
+              </thead>
+              <tbody id="carryoverTableBody" class="divide-y divide-[#EEF2F6] text-xs text-slate-700"></tbody>
+            </table>
+          </div>
+
+          <div id="carryoverEmptyState" class="hidden py-10 px-6 text-center space-y-2.5">
+            <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <i data-lucide="check-check" class="w-5 h-5"></i>
+            </div>
+            <p id="carryoverEmptyTitle" class="text-sm font-bold text-[#10203A]">Tidak ada perkara sisa tahun sebelumnya</p>
+            <p id="carryoverEmptyDesc" class="text-xs text-slate-500 max-w-lg mx-auto"></p>
+            <div id="carryoverAltJumpWrap" class="hidden pt-1">
+              <button type="button" id="btnCarryoverAltJump" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer">
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                <span id="btnCarryoverAltJumpText">Lihat Sisa Tahun Lain</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="px-5 py-3 bg-[#F8FAFC] border-t border-[#E6ECF2] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+            <span id="carryoverTableSummary">Memuat data…</span>
+            <span class="text-[11px] text-slate-400">Diurutkan dari tanggal daftar paling lama (klik baris untuk buka detail timeline)</span>
           </div>
         </section>
       </div>
@@ -869,7 +1025,7 @@
           <i data-lucide="external-link" class="w-3 h-3"></i>
         </a>
       </div>
-      <span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span> &bull; Frontend v3.2.3</span>
+      <span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span> &bull; Frontend v3.2.4</span>
     </footer>
   </div>
 
@@ -1623,11 +1779,11 @@
   </div>
 
   <!-- Scripts -->
-  <script src="js/config.js?v=3.2.3"></script>
-  <script src="js/seed-fallback.js?v=3.2.3"></script>
-  <script src="js/api.js?v=3.2.3"></script>
-  <script src="js/excel-parser.js?v=3.2.3"></script>
-  <script src="js/analytics.js?v=3.2.3"></script>
-  <script src="js/app.js?v=3.2.3"></script>
+  <script src="js/config.js?v=3.2.4"></script>
+  <script src="js/seed-fallback.js?v=3.2.4"></script>
+  <script src="js/api.js?v=3.2.4"></script>
+  <script src="js/excel-parser.js?v=3.2.4"></script>
+  <script src="js/analytics.js?v=3.2.4"></script>
+  <script src="js/app.js?v=3.2.4"></script>
 </body>
 </html>

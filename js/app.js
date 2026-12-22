@@ -200,8 +200,13 @@
   var isPreviewOverride = false;
   var lastSourceLabel = 'Preview Lokal';
   var lastSyncText = '';
-  var activeView = 'dashboard'; // 'dashboard' | 'cases' | 'qc' | 'audit'
+  var activeView = 'dashboard'; // 'dashboard' | 'cases' | 'carryover' | 'qc' | 'audit'
   var activeYearFilter = 'ALL';
+  var activeCarryoverYear = null;
+  var activeCarryoverStatus = 'unsettled'; // 'unsettled' (default) | 'settled' | 'all'
+  var activeCarryoverStage = 'ALL';
+  var carryoverSearchQuery = '';
+  var altCarryoverJumpYear = null;
   var activeTrendYear = (window.APP_CONFIG && window.APP_CONFIG.DEFAULT_YEAR) || 2026;
   var activeStageFilter = 'ALL';
   var activeStatusFilter = 'ALL';
@@ -483,12 +488,32 @@
   function getCasesForYearFilter() {
     var base = allCases;
     if (activeYearFilter !== 'ALL') {
-      var targetY = String(activeYearFilter);
+      var targetY = Number(activeYearFilter);
       base = base.filter(function (c) {
-        return (c.daftar && c.daftar.slice(0, 4) === targetY) || (c.putus && c.putus.slice(0, 4) === targetY);
+        return window.Analytics.isInYearWorkload(c, targetY);
       });
     }
     return base;
+  }
+
+  function getDefaultCarryoverYear() {
+    var years = window.Analytics.getAvailableWorkloadYears(allCases);
+    var curY = new Date().getFullYear();
+    if (window.Analytics.computeCarryoverSummary(allCases, curY).unsettled.length > 0) {
+      return curY;
+    }
+    for (var i = 0; i < years.length; i++) {
+      if (window.Analytics.computeCarryoverSummary(allCases, years[i]).all.length > 0) {
+        return years[i];
+      }
+    }
+    return years[0] || curY;
+  }
+
+  function getEffectiveCarryoverYear() {
+    if (activeYearFilter !== 'ALL') return Number(activeYearFilter);
+    if (activeCarryoverYear !== null && !isNaN(Number(activeCarryoverYear))) return Number(activeCarryoverYear);
+    return getDefaultCarryoverYear();
   }
 
   function getDashboardScopedCases() {
@@ -518,7 +543,7 @@
       activeStageFilter = stageOpt;
     }
 
-    ['dashboard', 'cases', 'qc', 'audit'].forEach(function (v) {
+    ['dashboard', 'cases', 'carryover', 'qc', 'audit'].forEach(function (v) {
       var el = document.getElementById('view-' + v);
       if (el) el.classList.toggle('hidden', v !== viewName);
     });
@@ -542,6 +567,8 @@
       document.getElementById('casesViewTitle').textContent = titleMap[activeStageFilter] || 'Eksplorasi Data Perkara';
       updateStageTabsUI();
       renderTable();
+    } else if (viewName === 'carryover') {
+      renderCarryoverWorkspace();
     } else if (viewName === 'dashboard') {
       refreshDashboard();
     } else if (viewName === 'qc') {
@@ -735,29 +762,29 @@
   }
 
   function populateYearSelectors() {
-    // B-04: filter tahun menyaring tahun tanggal DAFTAR atau PUTUS tahapan
-    // (lihat getCasesForYearFilter), bukan tahun nomor perkara. Opsi tahun
-    // diambil lengkap dari kedua tanggal itu di data.
-    var yearSet = {};
+    // Filter beban tahun: Sisa Tahun Sebelumnya (< Y yg belum putus sebelum Y) + Masuk/Putus tahun Y.
+    var years = window.Analytics.getAvailableWorkloadYears(allCases);
     var trendYearSet = {};
     allCases.forEach(function (c) {
       if (window.Analytics.isValidDateStr(c.daftar)) {
-        yearSet[c.daftar.slice(0, 4)] = true;
         trendYearSet[c.daftar.slice(0, 4)] = true; // tren "masuk" = tanggal daftar
       }
-      if (window.Analytics.isValidDateStr(c.putus)) yearSet[c.putus.slice(0, 4)] = true;
     });
-    var years = Object.keys(yearSet).map(Number).sort(function (a, b) { return b - a; });
-    if (years.length === 0) years = [2026];
     var trendYears = Object.keys(trendYearSet).map(Number).sort(function (a, b) { return b - a; });
     if (trendYears.length === 0) trendYears = years;
 
     var optionsHtml = '<option value="ALL">Semua tahun (' + allCases.length + ' baris tahapan)</option>' +
-      years.map(function (y) { return '<option value="' + y + '">Daftar/putus ' + y + '</option>'; }).join('');
+      years.map(function (y) {
+        var coCount = window.Analytics.computeCarryoverSummary(allCases, y).all.length;
+        var label = coCount > 0
+          ? ('Beban ' + y + ' (' + coCount + ' sisa + masuk)')
+          : ('Beban ' + y);
+        return '<option value="' + y + '">' + label + '</option>';
+      }).join('');
     var prevYf = activeYearFilter;
     var resolved = (prevYf !== 'ALL' && years.indexOf(Number(prevYf)) !== -1) ? String(prevYf) : 'ALL';
     activeYearFilter = resolved;
-    // B-05: select dashboard dan Semua Perkara selalu sinkron (makna sama).
+    // Select dashboard dan Semua Perkara selalu sinkron (makna sama).
     ['yearFilter', 'casesYearFilter'].forEach(function (id) {
       var el = document.getElementById(id);
       if (!el) return;
@@ -765,10 +792,40 @@
       el.value = resolved;
     });
 
+    // Dropdown tahun acuan khusus halaman Sisa Tahun Lalu
+    var coSelect = document.getElementById('carryoverYearFilter');
+    if (coSelect) {
+      if (activeCarryoverYear !== null && years.indexOf(Number(activeCarryoverYear)) === -1) {
+        activeCarryoverYear = null;
+      }
+      var effCoYear = getEffectiveCarryoverYear();
+      coSelect.innerHTML = years.map(function (y) {
+        var coSum = window.Analytics.computeCarryoverSummary(allCases, y);
+        return '<option value="' + y + '">Masuk ' + y + ' (Sisa ≤ ' + (y - 1) + ': ' + coSum.unsettled.length + ' blm putus)</option>';
+      }).join('');
+      coSelect.value = String(effCoYear);
+    }
+
     var tf = document.getElementById('trendYearSelect');
     if (trendYears.indexOf(Number(activeTrendYear)) === -1) activeTrendYear = trendYears[0];
     tf.innerHTML = trendYears.map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join('');
     tf.value = String(activeTrendYear);
+  }
+
+  function updateCarryoverSidebarBadge() {
+    var coYear = getEffectiveCarryoverYear();
+    var coSum = window.Analytics.computeCarryoverSummary(allCases, coYear);
+    var badge = document.getElementById('navBadgeCarryover');
+    if (badge) badge.textContent = coSum.unsettled.length;
+    var navBtn = document.getElementById('btnNavCarryover');
+    if (navBtn) {
+      navBtn.title = 'Sisa perkara terdaftar ≤ ' + (coYear - 1) + ' yang belum putus untuk tahun acuan ' + coYear +
+        ' (' + coSum.unsettled.length + ' belum putus dari ' + coSum.all.length + ' total sisa)';
+    }
+    var coSelect = document.getElementById('carryoverYearFilter');
+    if (coSelect && coSelect.value !== String(coYear)) {
+      coSelect.value = String(coYear);
+    }
   }
 
   function refreshAllViews() {
@@ -780,6 +837,7 @@
     document.getElementById('navBadgePK').textContent = fullYearMetrics.byStage.PK.total;
     document.getElementById('navBadgeEksekusi').textContent = fullYearMetrics.byStage.Eksekusi.total;
     document.getElementById('navBadgeAll').textContent = fullYearMetrics.total;
+    updateCarryoverSidebarBadge();
 
     var alertTotal = fullYearMetrics.actionItems.length;
     document.getElementById('navBadgeQc').textContent = alertTotal;
@@ -795,6 +853,7 @@
 
     if (activeView === 'dashboard') refreshDashboard();
     else if (activeView === 'cases') renderTable();
+    else if (activeView === 'carryover') renderCarryoverWorkspace();
     else if (activeView === 'qc') renderQcWorkspace();
   }
 
@@ -833,6 +892,25 @@
     document.getElementById('progTotal').textContent = m.total + ' baris (' + m.uniqueCaseCount + ' nomor unik)';
     document.getElementById('progMasukTrendLabel').textContent = 'Masuk (daftar) ' + trendY + ' saja';
     document.getElementById('progMasukTrend').textContent = m.masukTrendYearCount + ' baris';
+
+    var coYearDash = activeYearFilter === 'ALL' ? getEffectiveCarryoverYear() : Number(activeYearFilter);
+    var coDash = window.Analytics.computeCarryoverSummary(allCases, coYearDash);
+    var progCoLabel = document.getElementById('progCarryoverLabel');
+    var progCoVal = document.getElementById('progCarryoverVal');
+    var progCoBtn = document.getElementById('progCarryoverBtn');
+    if (progCoLabel && progCoVal) {
+      progCoLabel.textContent = 'Sisa ≤ ' + (coYearDash - 1) + ' (acuan ' + coYearDash + ')';
+      progCoVal.textContent = coDash.all.length === 0
+        ? '0 baris'
+        : coDash.settledInYear.length > 0
+          ? (coDash.unsettled.length + ' blm putus / ' + coDash.all.length + ' sisa')
+          : (coDash.unsettled.length + ' belum putus');
+      if (progCoBtn) {
+        progCoBtn.title = 'Klik untuk membuka menu Sisa Tahun Lalu (Acuan ' + coYearDash + '): ' +
+          coDash.unsettled.length + ' belum putus, ' + coDash.settledInYear.length + ' putus di ' + coYearDash + '.';
+      }
+    }
+
     document.getElementById('progSelesai').textContent = m.selesai + ' baris';
     document.getElementById('progProses').textContent = m.proses + ' baris';
     document.getElementById('semiGaugeText').textContent = Math.round(m.pctSelesai) + '%';
@@ -1406,12 +1484,17 @@
           '</td>'
         : '';
 
+      var isCarryoverRow = activeYearFilter !== 'ALL' && window.Analytics.isCarryoverForYear(c, Number(activeYearFilter));
+      var daftarOriginChip = isCarryoverRow
+        ? '<br><span class="inline-flex items-center mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Sisa ' + escapeHtml(window.Analytics.getDateYear(c.daftar)) + '</span>'
+        : '';
+
       return '<tr data-open-id="' + escapeHtml(c.id) + '" class="hover:bg-[#F4F7FA]/80 transition-colors cursor-pointer group align-top">' +
         '<td class="py-2.5 px-3 text-center text-slate-400 font-medium whitespace-nowrap tabular-nums">' + (idx + 1) + '</td>' +
         '<td class="py-2.5 px-2.5 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold ' + meta.bgLight + ' ' + meta.textDark + '">' + escapeHtml(c.stage) + '</span></td>' +
         '<td class="py-2.5 px-2.5 font-bold text-[#10203A] break-words max-w-[165px] group-hover:text-[#0FA4A4] transition-colors">' + escapeHtml(c.noPerkara) + '</td>' +
         '<td class="py-2.5 px-2.5 whitespace-normal break-words max-w-[195px] leading-snug" title="' + escapeHtml(c.pemohon) + '">' + escapeHtml(c.pemohon) + '</td>' +
-        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 tabular-nums">' + escapeHtml(window.Analytics.formatDateID(c.daftar)) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 tabular-nums">' + escapeHtml(window.Analytics.formatDateID(c.daftar)) + daftarOriginChip + '</td>' +
         '<td class="py-2.5 px-2.5 whitespace-normal break-words max-w-[155px] text-slate-600 font-medium leading-snug">' + escapeHtml(c.noUpaya || '-') + '</td>' +
         '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 tabular-nums">' + escapeHtml(window.Analytics.formatDateID(c.putus)) + '</td>' +
         '<td class="py-2.5 px-2.5 whitespace-nowrap text-center">' + durDisplay + '</td>' +
@@ -1420,6 +1503,181 @@
           '<span class="text-[11px] text-slate-500 leading-snug break-words" title="' + escapeHtml(c.tahap) + '">' + escapeHtml(c.tahap) + '</span></div>' +
         '</td>' +
         adminTd +
+      '</tr>';
+    }).join('');
+
+    refreshIcons();
+  }
+
+  // =========================================================================
+  // RENDER VIEW 2B: SISA TAHUN SEBELUMNYA (CARRYOVER)
+  // =========================================================================
+  function renderCarryoverWorkspace() {
+    var coYear = getEffectiveCarryoverYear();
+    var sum = window.Analytics.computeCarryoverSummary(allCases, coYear);
+    var todayIso = window.Analytics.getTodayIsoLocal();
+
+    var coSelect = document.getElementById('carryoverYearFilter');
+    if (coSelect) coSelect.value = String(coYear);
+
+    document.getElementById('carryoverViewTitle').textContent = 'Sisa Tahun Sebelumnya (Acuan ' + coYear + ')';
+    document.getElementById('carryoverViewSub').textContent =
+      'Perkara terdaftar tahun ≤ ' + (coYear - 1) + ' yang belum putus sebelum 1 Jan ' + coYear + ' dan terbawa menjadi beban kerja tahun ' + coYear + '.';
+    document.getElementById('btnCoJumpDashboardText').textContent = 'Lihat Beban ' + coYear + ' di Dashboard';
+
+    // 3 Kartu KPI Sisa
+    document.getElementById('coKpiUnsettledLabel').textContent = 'Belum Putus di Tahun ' + coYear;
+    document.getElementById('coKpiUnsettled').textContent = sum.unsettled.length;
+    document.getElementById('coKpiUnsettledSub').textContent =
+      sum.byStageUnsettled.Banding + ' Bnd • ' + sum.byStageUnsettled.Kasasi + ' Kas • ' + sum.byStageUnsettled.PK + ' PK • ' + sum.byStageUnsettled.Eksekusi + ' Eks';
+
+    document.getElementById('coKpiSettledLabel').textContent = 'Putus di Tahun ' + coYear;
+    document.getElementById('coKpiSettled').textContent = sum.settledInYear.length;
+    var pctResolved = sum.all.length ? (sum.settledInYear.length / sum.all.length) * 100 : 0;
+    document.getElementById('coKpiSettledSub').textContent =
+      sum.all.length ? (formatNumberID(pctResolved, 1) + '% sisa selesai di ' + coYear) : 'Belum ada sisa diselesaikan';
+
+    document.getElementById('coKpiTotalLabel').textContent = 'Total Sisa Masuk ' + coYear;
+    document.getElementById('coKpiTotal').textContent = sum.all.length;
+    var originKeys = Object.keys(sum.byOriginYear).sort();
+    document.getElementById('coKpiTotalSub').textContent = originKeys.length
+      ? originKeys.map(function (yr) { return sum.byOriginYear[yr] + ' dari ' + yr; }).join(' • ')
+      : 'Tidak ada sisa dari ≤ ' + (coYear - 1);
+
+    // Highlight kartu KPI & tab status aktif
+    var cardMap = {
+      unsettled: document.getElementById('coCardUnsettled'),
+      settled: document.getElementById('coCardSettled'),
+      all: document.getElementById('coCardAll'),
+    };
+    Object.keys(cardMap).forEach(function (k) {
+      if (!cardMap[k]) return;
+      cardMap[k].classList.toggle('ring-2', k === activeCarryoverStatus);
+      cardMap[k].classList.toggle('ring-[#0FA4A4]/50', k === activeCarryoverStatus);
+    });
+
+    document.getElementById('coTabUnsettled').textContent = sum.unsettled.length;
+    document.getElementById('coTabSettledLabel').textContent = 'Putus di ' + coYear;
+    document.getElementById('coTabSettled').textContent = sum.settledInYear.length;
+    document.getElementById('coTabAll').textContent = sum.all.length;
+
+    document.querySelectorAll('.co-status-tab').forEach(function (btn) {
+      var st = btn.getAttribute('data-co-status');
+      btn.className = st === activeCarryoverStatus
+        ? 'co-status-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#0B1F3A] text-white shadow-xs'
+        : 'co-status-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200';
+    });
+
+    // Saring daftar berdasarkan status, tahapan, dan pencarian
+    var sourceList = activeCarryoverStatus === 'unsettled'
+      ? sum.unsettled
+      : activeCarryoverStatus === 'settled'
+        ? sum.settledInYear
+        : sum.all;
+
+    var q = carryoverSearchQuery.trim().toLowerCase();
+    var filtered = sourceList.filter(function (c) {
+      if (activeCarryoverStage !== 'ALL' && c.stage !== activeCarryoverStage) return false;
+      if (q && !matchesSearch(c, q)) return false;
+      return true;
+    });
+
+    var tbody = document.getElementById('carryoverTableBody');
+    var emptyEl = document.getElementById('carryoverEmptyState');
+    var altJumpWrap = document.getElementById('carryoverAltJumpWrap');
+
+    var statusTextMap = {
+      unsettled: 'Belum Putus di ' + coYear,
+      settled: 'Putus di ' + coYear,
+      all: 'Semua Sisa Masuk ' + coYear,
+    };
+    document.getElementById('carryoverTableSummary').textContent =
+      'Menampilkan ' + filtered.length + ' dari ' + sum.all.length + ' baris sisa tahun ≤ ' + (coYear - 1) + ' (' + statusTextMap[activeCarryoverStatus] + ')';
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '';
+      emptyEl.classList.remove('hidden');
+
+      altCarryoverJumpYear = null;
+      var altCount = 0;
+      if (sum.all.length === 0) {
+        var availYears = window.Analytics.getAvailableWorkloadYears(allCases);
+        for (var yi = 0; yi < availYears.length; yi++) {
+          var candY = availYears[yi];
+          if (candY === coYear) continue;
+          var candSum = window.Analytics.computeCarryoverSummary(allCases, candY);
+          if (candSum.unsettled.length > 0) {
+            altCarryoverJumpYear = candY;
+            altCount = candSum.unsettled.length;
+            break;
+          }
+        }
+        document.getElementById('carryoverEmptyTitle').textContent =
+          'Tidak ada sisa perkara dari tahun ≤ ' + (coYear - 1) + ' untuk tahun ' + coYear;
+        document.getElementById('carryoverEmptyDesc').textContent = altCarryoverJumpYear
+          ? ('Seluruh perkara terdaftar ≤ ' + (coYear - 1) + ' sudah putus sebelum tahun ' + coYear + '. Saat ini terdapat ' + altCount + ' perkara belum putus yang menjadi sisa tahun lalu pada acuan tahun ' + altCarryoverJumpYear + '.')
+          : ('Seluruh perkara dari tahun ≤ ' + (coYear - 1) + ' telah diputus sebelum tahun ' + coYear + '.');
+        if (altCarryoverJumpYear) {
+          document.getElementById('btnCarryoverAltJumpText').textContent =
+            'Lihat Sisa Masuk ' + altCarryoverJumpYear + ' (' + altCount + ' belum putus)';
+          altJumpWrap.classList.remove('hidden');
+        } else {
+          altJumpWrap.classList.add('hidden');
+        }
+      } else {
+        document.getElementById('carryoverEmptyTitle').textContent = 'Tidak ada perkara yang sesuai filter';
+        document.getElementById('carryoverEmptyDesc').textContent =
+          'Coba ubah tab status (Belum Putus / Putus di ' + coYear + ' / Semua Sisa), tahapan, atau kata kunci pencarian.';
+        altJumpWrap.classList.add('hidden');
+      }
+      refreshIcons();
+      return;
+    }
+
+    emptyEl.classList.add('hidden');
+    altJumpWrap.classList.add('hidden');
+
+    tbody.innerHTML = filtered.map(function (c, idx) {
+      var meta = STAGE_META[c.stage] || STAGE_META.Banding;
+      var dYear = window.Analytics.getDateYear(c.daftar);
+      var pYear = window.Analytics.getDateYear(c.putus);
+      var coStatus = window.Analytics.getCarryoverYearStatus(c, coYear);
+
+      var durDisplay = '';
+      if (pYear !== null) {
+        var durPutus = window.Analytics.diffDays(c.daftar, c.putus);
+        durDisplay = durPutus !== null
+          ? '<span class="font-bold text-[#10203A] tabular-nums">' + durPutus + ' hr</span><div class="text-[10px] text-slate-400">s.d. putus</div>'
+          : '<span class="text-slate-400">-</span>';
+      } else {
+        var durBerjalan = window.Analytics.diffDays(c.daftar, todayIso);
+        durDisplay = durBerjalan !== null
+          ? '<span class="font-bold text-amber-700 tabular-nums">' + durBerjalan + ' hr</span><div class="text-[10px] text-amber-600">berjalan</div>'
+          : '<span class="text-slate-400">-</span>';
+      }
+
+      var statusBadge = '';
+      if (coStatus === 'settled') {
+        statusBadge = '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>Putus di ' + coYear + '</span>';
+      } else if (pYear !== null && pYear > coYear) {
+        statusBadge = '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap"><span class="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span>Belum Putus di ' + coYear + ' (Putus ' + pYear + ')</span>';
+      } else {
+        statusBadge = '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap"><span class="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span>Belum Putus (Proses)</span>';
+      }
+
+      return '<tr data-open-id="' + escapeHtml(c.id) + '" class="hover:bg-[#F4F7FA]/80 transition-colors cursor-pointer group align-top">' +
+        '<td class="py-2.5 px-3 text-center text-slate-400 font-medium whitespace-nowrap tabular-nums">' + (idx + 1) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold ' + meta.bgLight + ' ' + meta.textDark + '">' + escapeHtml(c.stage) + '</span></td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 tabular-nums">Sisa ' + escapeHtml(dYear || '-') + '</span></td>' +
+        '<td class="py-2.5 px-2.5 font-bold text-[#10203A] break-words max-w-[165px] group-hover:text-[#0FA4A4] transition-colors">' + escapeHtml(c.noPerkara) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-normal break-words max-w-[195px] leading-snug" title="' + escapeHtml(c.pemohon) + '">' + escapeHtml(c.pemohon) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 tabular-nums">' + escapeHtml(window.Analytics.formatDateID(c.daftar)) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 tabular-nums">' + escapeHtml(window.Analytics.formatDateID(c.putus)) + '</td>' +
+        '<td class="py-2.5 px-2.5 whitespace-nowrap text-center">' + durDisplay + '</td>' +
+        '<td class="py-2.5 px-3 whitespace-normal break-words min-w-[175px] max-w-[225px]">' +
+          '<div class="flex flex-col gap-1 items-start">' + statusBadge +
+          '<span class="text-[11px] text-slate-500 leading-snug break-words" title="' + escapeHtml(c.tahap) + '">' + escapeHtml(c.tahap) + '</span></div>' +
+        '</td>' +
       '</tr>';
     }).join('');
 
@@ -2047,6 +2305,14 @@
     if (!pendingImportResult) return;
     allCases = pendingImportResult.cases;
     activeYearFilter = 'ALL';
+    activeCarryoverYear = null;
+    activeCarryoverStatus = 'unsettled';
+    activeCarryoverStage = 'ALL';
+    carryoverSearchQuery = '';
+    var coSearchReset = document.getElementById('carryoverSearchInput');
+    if (coSearchReset) coSearchReset.value = '';
+    var coStageReset = document.getElementById('carryoverStageFilter');
+    if (coStageReset) coStageReset.value = 'ALL';
     activeTrendYear = pendingImportResult.dominantYear || 2026;
     activeStageFilter = 'ALL';
     activeStatusFilter = 'ALL';
@@ -2599,6 +2865,13 @@
         dd.classList.add('hidden');
       }
 
+      var coStatusBtn = e.target.closest('[data-co-status]');
+      if (coStatusBtn) {
+        activeCarryoverStatus = coStatusBtn.getAttribute('data-co-status');
+        renderCarryoverWorkspace();
+        return;
+      }
+
       var navBtn = e.target.closest('[data-nav-view]');
       if (navBtn) {
         switchView(navBtn.getAttribute('data-nav-view'), navBtn.getAttribute('data-nav-stage') || undefined);
@@ -2736,6 +3009,7 @@
     // Filter controls (Dashboard & Cases view sinkron)
     function onYearFilterChange(e) {
       activeYearFilter = e.target.value;
+      activeCarryoverYear = activeYearFilter === 'ALL' ? null : Number(activeYearFilter);
       ['yearFilter', 'casesYearFilter'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.value = activeYearFilter;
@@ -2744,6 +3018,71 @@
     }
     document.getElementById('yearFilter').addEventListener('change', onYearFilterChange);
     document.getElementById('casesYearFilter').addEventListener('change', onYearFilterChange);
+
+    var coYearEl = document.getElementById('carryoverYearFilter');
+    if (coYearEl) {
+      coYearEl.addEventListener('change', function (e) {
+        activeCarryoverYear = Number(e.target.value);
+        if (activeYearFilter !== 'ALL') {
+          activeYearFilter = String(activeCarryoverYear);
+          ['yearFilter', 'casesYearFilter'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.value = activeYearFilter;
+          });
+          refreshAllViews();
+        } else {
+          updateCarryoverSidebarBadge();
+          renderCarryoverWorkspace();
+        }
+      });
+    }
+    var coStageEl = document.getElementById('carryoverStageFilter');
+    if (coStageEl) {
+      coStageEl.addEventListener('change', function (e) {
+        activeCarryoverStage = e.target.value;
+        renderCarryoverWorkspace();
+      });
+    }
+    var coSearchEl = document.getElementById('carryoverSearchInput');
+    if (coSearchEl) {
+      coSearchEl.addEventListener('input', function (e) {
+        carryoverSearchQuery = e.target.value;
+        renderCarryoverWorkspace();
+      });
+    }
+    var btnCoJumpDash = document.getElementById('btnCoJumpDashboard');
+    if (btnCoJumpDash) {
+      btnCoJumpDash.addEventListener('click', function () {
+        var targetY = String(getEffectiveCarryoverYear());
+        activeYearFilter = targetY;
+        activeCarryoverYear = Number(targetY);
+        ['yearFilter', 'casesYearFilter'].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) el.value = targetY;
+        });
+        refreshAllViews();
+        switchView('dashboard');
+      });
+    }
+    var btnCoAltJump = document.getElementById('btnCarryoverAltJump');
+    if (btnCoAltJump) {
+      btnCoAltJump.addEventListener('click', function () {
+        if (!altCarryoverJumpYear) return;
+        activeCarryoverYear = altCarryoverJumpYear;
+        activeCarryoverStatus = 'unsettled';
+        if (activeYearFilter !== 'ALL') {
+          activeYearFilter = String(altCarryoverJumpYear);
+          ['yearFilter', 'casesYearFilter'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.value = activeYearFilter;
+          });
+          refreshAllViews();
+        } else {
+          updateCarryoverSidebarBadge();
+          renderCarryoverWorkspace();
+        }
+      });
+    }
     document.getElementById('btnRetryLoadData').addEventListener('click', function () {
       loadData({ force: true }).then(function (ok) {
         if (ok) showToast('Data berhasil dimuat.', 'success');

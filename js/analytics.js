@@ -502,12 +502,160 @@
     };
   }
 
+  // =========================================================================
+  // SISA TAHUN SEBELUMNYA (CARRYOVER / TUNGGAKAN LINTAS TAHUN)
+  // =========================================================================
+  function getDateYear(str) {
+    if (!isValidDateStr(str)) return null;
+    var y = Number(str.slice(0, 4));
+    return isNaN(y) ? null : y;
+  }
+
+  function getTodayIsoLocal() {
+    var now = new Date();
+    var y = now.getFullYear();
+    var m = String(now.getMonth() + 1).padStart(2, '0');
+    var d = String(now.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+
+  /**
+   * Suatu baris tahapan termasuk "Sisa Tahun Sebelumnya" pada tahun acuan Y jika:
+   * 1. Tanggal daftar tahapan valid dan berada di tahun sebelumnya (daftarYear < Y), DAN
+   * 2. Belum putus sebelum tahun Y:
+   *    - belum ada tanggal putus (dan status bukan Putus / Selesai), ATAU
+   *    - tanggal putusnya jatuh pada tahun Y atau setelahnya (putusYear >= Y).
+   */
+  function isCarryoverForYear(c, targetYear) {
+    var y = Number(targetYear);
+    if (!c || !y || isNaN(y)) return false;
+    var dYear = getDateYear(c.daftar);
+    if (dYear === null || dYear >= y) return false;
+    var pYear = getDateYear(c.putus);
+    if (pYear !== null) return pYear >= y;
+    return c.status !== 'Putus / Selesai';
+  }
+
+  /**
+   * Status perkara sisa terhadap tahun acuan Y:
+   * - 'settled'   : diputus pada tahun Y (putusYear === Y)
+   * - 'unsettled' : belum putus di tahun Y (putus kosong atau putusYear > Y)
+   */
+  function getCarryoverYearStatus(c, targetYear) {
+    var y = Number(targetYear);
+    var pYear = getDateYear(c && c.putus);
+    if (pYear !== null && pYear === y) return 'settled';
+    return 'unsettled';
+  }
+
+  /**
+   * Apakah baris termasuk beban kerja tahun Y:
+   * Beban Tahun Y = Sisa Tahun Lalu (< Y yg belum putus sebelum Y) + Masuk Tahun Y + Putus di Tahun Y.
+   */
+  function isInYearWorkload(c, targetYear) {
+    var y = Number(targetYear);
+    if (!c || !y || isNaN(y)) return true;
+    var dYear = getDateYear(c.daftar);
+    var pYear = getDateYear(c.putus);
+    return dYear === y || pYear === y || isCarryoverForYear(c, y);
+  }
+
+  /**
+   * Ringkasan lengkap Sisa Tahun Sebelumnya untuk tahun acuan Y.
+   */
+  function computeCarryoverSummary(cases, targetYear) {
+    var y = Number(targetYear);
+    var list = Array.isArray(cases) ? cases : [];
+    var all = [];
+    var unsettled = [];
+    var settledInYear = [];
+    var byStageAll = { Banding: 0, Kasasi: 0, PK: 0, Eksekusi: 0 };
+    var byStageUnsettled = { Banding: 0, Kasasi: 0, PK: 0, Eksekusi: 0 };
+    var byOriginYear = {};
+
+    list.forEach(function (c) {
+      if (!isCarryoverForYear(c, y)) return;
+      var dYear = getDateYear(c.daftar);
+      var statusInYear = getCarryoverYearStatus(c, y);
+      all.push(c);
+      if (byStageAll[c.stage] !== undefined) byStageAll[c.stage] += 1;
+      if (dYear !== null) byOriginYear[dYear] = (byOriginYear[dYear] || 0) + 1;
+      if (statusInYear === 'settled') {
+        settledInYear.push(c);
+      } else {
+        unsettled.push(c);
+        if (byStageUnsettled[c.stage] !== undefined) byStageUnsettled[c.stage] += 1;
+      }
+    });
+
+    // Urutkan dari tanggal daftar paling lama (tunggakan terlama di atas)
+    var sortOldest = function (a, b) {
+      return String(a.daftar || '').localeCompare(String(b.daftar || ''));
+    };
+    all.sort(sortOldest);
+    unsettled.sort(sortOldest);
+    settledInYear.sort(sortOldest);
+
+    return {
+      year: y,
+      all: all,
+      unsettled: unsettled,
+      settledInYear: settledInYear,
+      byStageAll: byStageAll,
+      byStageUnsettled: byStageUnsettled,
+      byOriginYear: byOriginYear,
+    };
+  }
+
+  /**
+   * Daftar tahun acuan yang tersedia untuk filter beban tahun & Sisa Tahun Lalu.
+   * Menyertakan semua tahun daftar/putus, tahun kalender saat ini, serta tahun berikutnya
+   * apabila masih ada perkara belum putus pada tahun terakhir yang akan terbawa sebagai sisa.
+   */
+  function getAvailableWorkloadYears(cases) {
+    var list = Array.isArray(cases) ? cases : [];
+    var yearSet = {};
+    var maxDaftarYear = null;
+    var hasUnsettledOnMax = false;
+    var currentYear = new Date().getFullYear();
+
+    list.forEach(function (c) {
+      var dy = getDateYear(c.daftar);
+      var py = getDateYear(c.putus);
+      if (dy !== null) {
+        yearSet[dy] = true;
+        if (maxDaftarYear === null || dy > maxDaftarYear) maxDaftarYear = dy;
+      }
+      if (py !== null) yearSet[py] = true;
+    });
+
+    yearSet[currentYear] = true;
+    if (maxDaftarYear !== null) {
+      hasUnsettledOnMax = list.some(function (c) {
+        return isCarryoverForYear(c, maxDaftarYear + 1);
+      });
+      if (hasUnsettledOnMax) {
+        yearSet[maxDaftarYear + 1] = true;
+      }
+    }
+
+    var years = Object.keys(yearSet).map(Number).sort(function (a, b) { return b - a; });
+    return years.length ? years : [currentYear];
+  }
+
   window.Analytics = {
     STAGES: STAGES,
     isValidDateStr: isValidDateStr,
     parseAnyDateIso: parseAnyDateIso,
     diffDays: diffDays,
     formatDateID: formatDateID,
+    getDateYear: getDateYear,
+    getTodayIsoLocal: getTodayIsoLocal,
+    isCarryoverForYear: isCarryoverForYear,
+    getCarryoverYearStatus: getCarryoverYearStatus,
+    isInYearWorkload: isInYearWorkload,
+    computeCarryoverSummary: computeCarryoverSummary,
+    getAvailableWorkloadYears: getAvailableWorkloadYears,
     detectQcFindings: detectQcFindings,
     detectCompletionNotes: detectCompletionNotes,
     normalizeNoPerkara: normalizeNoPerkara,
