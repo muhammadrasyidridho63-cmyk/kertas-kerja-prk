@@ -1866,7 +1866,16 @@
     document.getElementById('loginError').classList.add('hidden');
     var forgotHint = document.getElementById('loginForgotHint');
     if (forgotHint) forgotHint.classList.add('hidden');
-    document.getElementById('loginModeWarning').classList.toggle('hidden', window.API.isLiveMode());
+    var statusInfo = document.getElementById('loginStatusInfo');
+    if (statusInfo) statusInfo.classList.add('hidden');
+    var live = window.API.isLiveMode();
+    document.getElementById('loginModeWarning').classList.toggle('hidden', live);
+    var connPill = document.getElementById('loginConnPill');
+    if (connPill) {
+      connPill.innerHTML = live
+        ? '<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span class="text-emerald-700 font-semibold">Live Google Sheets</span>'
+        : '<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Mode Preview Lokal</span>';
+    }
     setPwVisibility('loginPassword', false);
     var modal = document.getElementById('loginModal');
     modal.classList.remove('hidden');
@@ -2564,11 +2573,44 @@
       openAdminModal('koneksi');
     });
     document.getElementById('btnLoginGuestMode').addEventListener('click', closeLoginModal);
-    document.getElementById('btnLoginForgot').addEventListener('click', function () {
+    function toggleLoginForgot() {
       var hint = document.getElementById('loginForgotHint');
       if (hint) hint.classList.toggle('hidden');
-    });
+    }
+    document.getElementById('btnLoginForgot').addEventListener('click', toggleLoginForgot);
+    var btnLoginForgotText = document.getElementById('btnLoginForgotText');
+    if (btnLoginForgotText) btnLoginForgotText.addEventListener('click', toggleLoginForgot);
+    var btnLoginPing = document.getElementById('btnLoginPing');
+    if (btnLoginPing) {
+      btnLoginPing.addEventListener('click', function () {
+        var box = document.getElementById('loginStatusInfo');
+        if (!box) return;
+        var u = window.API.getConfiguredUrl();
+        if (!u) {
+          box.className = 'p-3 rounded-xl text-[11.5px] font-medium bg-amber-50 text-amber-800 border border-amber-200';
+          box.textContent = 'URL Google Apps Script belum diatur. Klik ikon colokan untuk mengisi URL.';
+          box.classList.remove('hidden');
+          return;
+        }
+        box.className = 'p-3 rounded-xl text-[11.5px] font-medium bg-slate-100 text-slate-600';
+        box.textContent = 'Menguji koneksi server Google Sheets...';
+        box.classList.remove('hidden');
+        window.API.pingUrl(u)
+          .then(function (data) {
+            box.className = 'p-3 rounded-xl text-[11.5px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
+            box.textContent = 'Server online! ' + (data.app || 'PTUN Palembang') + ' (v' + (data.versi || '-') + ').';
+          })
+          .catch(function (err) {
+            box.className = 'p-3 rounded-xl text-[11.5px] font-medium bg-rose-50 text-rose-700 border border-rose-200';
+            box.textContent = 'Server belum merespons: ' + (err.message || 'error');
+          });
+      });
+    }
     document.getElementById('loginModal').addEventListener('click', function (e) {
+      if (e.target.id === 'loginModal' || e.target.id === 'loginModalOverlay') {
+        closeLoginModal();
+        return;
+      }
       var tg = e.target.closest('[data-toggle-pw]');
       if (!tg) return;
       var id = tg.getAttribute('data-toggle-pw');
