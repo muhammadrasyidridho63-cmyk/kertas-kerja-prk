@@ -71,36 +71,63 @@
     if (activeRequests === 0) setProgress('done');
   }
 
-  function getConfiguredUrl() {
-    var override = '';
-    try {
-      override = String(localStorage.getItem(URL_OVERRIDE_KEY) || '').trim();
-    } catch (e) { /* ignore */ }
-    if (override) return override;
-    var cfgUrl = (window.APP_CONFIG && window.APP_CONFIG.GAS_API_URL) ? String(window.APP_CONFIG.GAS_API_URL).trim() : '';
-    return cfgUrl;
-  }
-
-  function setOverrideUrl(url) {
+  // Keamanan P1: backend hanya boleh di host resmi Apps Script.
+  // Override lama yang tidak memenuhi syarat diabaikan dan dibersihkan,
+  // agar username, kata sandi, dan token tidak pernah terkirim ke host lain.
+  function isValidGasUrl(url) {
     var clean = String(url || '').trim();
+    if (!clean) return false;
     try {
-      if (clean) localStorage.setItem(URL_OVERRIDE_KEY, clean);
-      else localStorage.removeItem(URL_OVERRIDE_KEY);
-    } catch (e) { /* ignore */ }
-    clearSwrCache();
-  }
-
-  function hasOverrideUrl() {
-    try {
-      return !!String(localStorage.getItem(URL_OVERRIDE_KEY) || '').trim();
+      var parsed = new URL(clean);
+      return parsed.protocol === 'https:' &&
+        parsed.hostname === 'script.google.com' &&
+        !parsed.username &&
+        !parsed.password &&
+        /\/exec\/?$/.test(parsed.pathname);
     } catch (e) {
       return false;
     }
   }
 
+  function getOverrideUrl() {
+    var override = '';
+    try {
+      override = String(localStorage.getItem(URL_OVERRIDE_KEY) || '').trim();
+    } catch (e) { /* ignore */ }
+    if (!override) return '';
+    if (!isValidGasUrl(override)) {
+      try { localStorage.removeItem(URL_OVERRIDE_KEY); } catch (e) { /* ignore */ }
+      clearSwrCache();
+      return '';
+    }
+    return override;
+  }
+
+  function getConfiguredUrl() {
+    var override = getOverrideUrl();
+    if (override) return override;
+    var cfgUrl = (window.APP_CONFIG && window.APP_CONFIG.GAS_API_URL) ? String(window.APP_CONFIG.GAS_API_URL).trim() : '';
+    return cfgUrl;
+  }
+
+  // Mengembalikan true bila tersimpan/direset, false bila URL ditolak.
+  function setOverrideUrl(url) {
+    var clean = String(url || '').trim();
+    if (clean && !isValidGasUrl(clean)) return false;
+    try {
+      if (clean) localStorage.setItem(URL_OVERRIDE_KEY, clean);
+      else localStorage.removeItem(URL_OVERRIDE_KEY);
+    } catch (e) { /* ignore */ }
+    clearSwrCache();
+    return true;
+  }
+
+  function hasOverrideUrl() {
+    return !!getOverrideUrl();
+  }
+
   function isLiveMode() {
-    var u = getConfiguredUrl();
-    return /^https?:\/\//i.test(u);
+    return isValidGasUrl(getConfiguredUrl());
   }
 
   function getToken() {
@@ -133,6 +160,20 @@
       sessionStorage.removeItem(USER_KEY);
     } catch (e) { /* ignore */ }
   }
+
+  // Perbarui sebagian data pengguna tersimpan tanpa menghapus token,
+  // misalnya tanda wajibGantiSandi dari backend.
+  function perbaruiUserTersimpan(patch) {
+    var user = getUser();
+    if (!user || !patch || typeof patch !== 'object') return user;
+    var baru = Object.assign({}, user, patch);
+    saveSession(getToken(), baru);
+    return baru;
+  }
+
+  var PESAN_WAJIB_GANTI_SANDI = 'Kata sandi sementara Anda wajib diganti terlebih dahulu. ' +
+    'Anda tetap bisa melihat dashboard, tetapi belum bisa mengubah data. ' +
+    'Silakan buka form Ganti Sandi untuk membuat kata sandi baru.';
 
   // SWR Cache khusus daftar perkara
   var swrCache = null;
@@ -176,6 +217,7 @@
 
   var onAuthExpiredCb = null;
   var onBgRefreshCb = null;
+  var onPasswordChangeRequiredCb = null;
 
   // Respons perkara.list bersifat publik: jangan pernah menyimpan atau
   // memakai spreadsheetId/url file tahun darinya, walau backend lama
@@ -220,6 +262,9 @@
     var url = o.customUrl || getConfiguredUrl();
     if (!url) {
       return Promise.reject(new ApiError('NO_API_URL', 'URL Web App Google Apps Script belum dikonfigurasi.'));
+    }
+    if (!isValidGasUrl(url)) {
+      return Promise.reject(new ApiError('URL_TIDAK_VALID', 'URL backend ditolak karena bukan URL Web App Google Apps Script yang sah (host script.google.com dan berakhiran /exec).'));
     }
 
     var reqBody = {
@@ -289,11 +334,34 @@
 
       if (!res.ok) {
         var er = res.error || {};
-        if (er.code === 'AUTH_REQUIRED' && action !== 'auth.login' && action !== 'auth.logout') {
+        if (er.code === 'PASSWORD_CHANGE_REQUIRED') {
+          // Akun sandi sementara: tandai sesi tersimpan dan arahkan ke
+          // form Ganti Sandi lewat callback. Pesan teknis backend diganti
+          // pesan Bahasa Indonesia yang jelas untuk pengguna.
+          perbaruiUserTersimpan({ wajibGantiSandi: true });
+          if (action !== 'auth.changePassword' && typeof onPasswordChangeRequiredCb === 'function') {
+            onPasswordChangeRequiredCb(PESAN_WAJIB_GANTI_SANDI);
+          }
+          throw new ApiError(er.code, PESAN_WAJIB_GANTI_SANDI, er.fields);
+        }
+        if (er.code === 'AUTH_REQUIRED' && action !== 'auth.login' && action !== 'auth.logout' && !o.tanganiAuthSendiri) {
           clearSession();
           if (typeof onAuthExpiredCb === 'function') onAuthExpiredCb(er.message);
         }
         throw new ApiError(er.code, er.message, er.fields);
+      }
+
+      // Ganti sandi berhasil: bersihkan tanda wajib ganti di sesi
+      // tersimpan agar pengguna bisa langsung bekerja lagi. Data user
+      // atau token baru dari backend ikut disimpan bila dikirim.
+      if (action === 'auth.changePassword') {
+        var dataSandi = (res.data && typeof res.data === 'object') ? res.data : {};
+        var patchSandi = { wajibGantiSandi: false };
+        if (dataSandi.user && typeof dataSandi.user === 'object') {
+          patchSandi = Object.assign({}, dataSandi.user, { wajibGantiSandi: false });
+        }
+        perbaruiUserTersimpan(patchSandi);
+        if (dataSandi.token) saveSession(dataSandi.token, getUser());
       }
 
       // Tangkap hasil _sesudah perkara.list untuk 0 panggilan ekstra setelah tulis
@@ -320,6 +388,9 @@
   function pingUrl(targetUrl) {
     var clean = String(targetUrl || getConfiguredUrl() || '').trim();
     if (!clean) return Promise.reject(new ApiError('VALIDATION', 'Masukkan URL Web App terlebih dahulu.'));
+    if (!isValidGasUrl(clean)) {
+      return Promise.reject(new ApiError('URL_TIDAK_VALID', 'URL ditolak. Gunakan URL Web App Google Apps Script dengan host script.google.com dan berakhiran /exec.'));
+    }
     var sep = clean.indexOf('?') === -1 ? '?' : '&';
     return fetch(clean + sep + 'ping=1', { method: 'GET', redirect: 'follow' })
       .then(function (r) {
@@ -344,6 +415,7 @@
       if (Date.now() - last < 240000) return;
       sessionStorage.setItem(WARM_KEY, String(Date.now()));
       var u = getConfiguredUrl();
+      if (!isValidGasUrl(u)) return;
       var sep = u.indexOf('?') === -1 ? '?' : '&';
       fetch(u + sep + 'w=init', { mode: 'no-cors' }).catch(function () { /* ignore */ });
     } catch (e) { /* ignore */ }
@@ -411,11 +483,63 @@
     return inflightList;
   }
 
+  // Validasi sesi tersimpan tanpa memblokir tampilan publik.
+  // Hasil: { status: 'terverifikasi' | 'kedaluwarsa' | 'belum-terverifikasi' | 'tidak-ada', user, message }
+  // Sesi hanya dibersihkan bila server menyatakan sesi tidak sah atau akun
+  // nonaktif. Kegagalan jaringan tidak menghapus sesi.
+  function validateSession() {
+    var tokenAwal = getToken();
+    if (!tokenAwal || !getUser() || !isLiveMode()) {
+      return Promise.resolve({ status: 'tidak-ada', user: null, message: '' });
+    }
+    return callRaw('auth.me', {}, { silent: true, tanganiAuthSendiri: true })
+      .then(function (data) {
+        if (getToken() !== tokenAwal) {
+          return { status: 'belum-terverifikasi', user: getUser(), message: 'Sesi berubah saat pemeriksaan.' };
+        }
+        var user = null;
+        if (data && typeof data === 'object') {
+          user = (data.user && typeof data.user === 'object') ? data.user : data;
+          if (!user || (!user.username && !user.nama)) user = getUser();
+        }
+        var aktif = user ? user.aktif : undefined;
+        var nonaktif = aktif !== undefined && aktif !== null && aktif !== '' &&
+          !(aktif === true || aktif === 1 || String(aktif).toUpperCase() === 'YA' || String(aktif).toUpperCase() === 'AKTIF');
+        if (nonaktif) {
+          clearSession();
+          return { status: 'kedaluwarsa', user: null, message: 'Akun Admin tidak aktif.' };
+        }
+        if (user && (user.username || user.nama)) saveSession(getToken(), user);
+        if (data && data.user && typeof data.user === 'object' && 'wajibGantiSandi' in data.user) {
+          perbaruiUserTersimpan({ wajibGantiSandi: !!data.user.wajibGantiSandi });
+        }
+        return { status: 'terverifikasi', user: getUser(), message: '' };
+      })
+      .catch(function (err) {
+        if (getToken() !== tokenAwal) {
+          return { status: 'belum-terverifikasi', user: getUser(), message: 'Sesi berubah saat pemeriksaan.' };
+        }
+        var code = String((err && err.code) || '').toUpperCase();
+        var sesiTidakSah = ['AUTH_REQUIRED', 'AUTH_EXPIRED', 'SESSION_EXPIRED', 'UNAUTHORIZED', 'USER_INACTIVE', 'ACCOUNT_DISABLED', 'AKUN_NONAKTIF'].indexOf(code) !== -1;
+        if (sesiTidakSah) {
+          clearSession();
+          return { status: 'kedaluwarsa', user: null, message: (err && err.message) || 'Sesi Admin berakhir.' };
+        }
+        return {
+          status: 'belum-terverifikasi',
+          user: getUser(),
+          message: (err && err.message) || 'Jaringan bermasalah saat memeriksa sesi.',
+        };
+      });
+  }
+
   window.API = {
     ApiError: ApiError,
     getConfiguredUrl: getConfiguredUrl,
+    isValidGasUrl: isValidGasUrl,
     setOverrideUrl: setOverrideUrl,
     hasOverrideUrl: hasOverrideUrl,
+    validateSession: validateSession,
     isLiveMode: isLiveMode,
     getToken: getToken,
     getUser: getUser,
@@ -424,6 +548,8 @@
     clearSwrCache: clearSwrCache,
     getLastMeta: function () { return Object.assign({}, lastMeta); },
     onAuthExpired: function (fn) { onAuthExpiredCb = fn; },
+    onPasswordChangeRequired: function (fn) { onPasswordChangeRequiredCb = fn; },
+    perbaruiUserTersimpan: perbaruiUserTersimpan,
     onBackgroundRefresh: function (fn) { onBgRefreshCb = fn; },
     call: callRaw,
     pingUrl: pingUrl,

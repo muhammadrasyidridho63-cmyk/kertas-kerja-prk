@@ -219,6 +219,7 @@
   var dataLoadState = 'loading'; // B-09: 'loading' | 'ready' | 'error'
   var dataLoadError = '';
   var doughnutMode = 'stage'; // 'stage' (default 4 warna seperti referensi) | 'status'
+  var sesiStatus = 'publik'; // 'publik' | 'memeriksa' | 'terverifikasi' | 'belum-terverifikasi'
 
   var currentModalCase = null;
   var editingCase = null;
@@ -291,6 +292,40 @@
     return false;
   }
 
+  // Sandi sementara wajib ganti (kontrak backend Bima): login dan auth.me
+  // dapat membawa user.wajibGantiSandi, dan aksi tulis ditolak backend
+  // dengan kode PASSWORD_CHANGE_REQUIRED. Pengguna tetap boleh melihat
+  // dashboard dan keluar, hanya mengubah data yang menunggu ganti sandi.
+  var PESAN_WAJIB_GANTI_SANDI = 'Kata sandi sementara Anda wajib diganti terlebih dahulu. ' +
+    'Anda tetap bisa melihat dashboard, tetapi belum bisa mengubah data. ' +
+    'Silakan buat kata sandi baru pada form Ganti Sandi ini.';
+
+  function wajibGantiSandi() {
+    var user = window.API.getUser();
+    if (!user) return false;
+    return user.wajibGantiSandi === true || user.wajibGantiSandi === 1 ||
+      String(user.wajibGantiSandi).toLowerCase() === 'true';
+  }
+
+  function perbaruiBannerWajibGantiSandi() {
+    var banner = document.getElementById('wajibGantiSandiBanner');
+    if (banner) banner.classList.toggle('hidden', !(isAdmin() && wajibGantiSandi()));
+  }
+
+  function bukaFormGantiSandi(pesan) {
+    if (!isAdmin()) return;
+    openAdminModal('sandi');
+    showFormMsg(document.getElementById('cpMessage'), 'warning', pesan || PESAN_WAJIB_GANTI_SANDI);
+    var lama = document.getElementById('cpOld');
+    if (lama) lama.focus();
+  }
+
+  function arahkanWajibGantiSandi(pesan) {
+    updateAuthUI();
+    showToast(pesan || PESAN_WAJIB_GANTI_SANDI, 'warning');
+    bukaFormGantiSandi(pesan);
+  }
+
   // Tampilkan URL GAS termasker: host + 6 karakter terakhir ID deployment.
   function maskGasUrl(url) {
     var u = String(url || '').trim();
@@ -315,8 +350,45 @@
   // =========================================================================
   // PENGATURAN BRANDING HEADER & FOOTER (LOCALSTORAGE + GOOGLE SHEETS)
   // =========================================================================
+  // Hanya skema http/https dengan host yang sah yang boleh menjadi href/src.
+  // Skema berbahaya dari data server (javascript:, data:, dan sejenisnya)
+  // tidak pernah lolos menjadi tautan yang bisa diklik.
   function isValidHttpUrl(url) {
-    return /^https?:\/\/.+/i.test(String(url || '').trim());
+    var clean = String(url || '').trim();
+    if (!clean) return false;
+    try {
+      var parsed = new URL(clean);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !!parsed.hostname;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Kontrak cek bentrok update (kompatibel mundur):
+  // server boleh mengirim versi/hash baris pada tiap perkara dengan nama
+  // versiBaris, hashBaris, rowVersion, rowHash, atau _versiBaris.
+  // Frontend menyimpannya apa adanya di objek perkara dan mengirim kembali
+  // sebagai versiBaris (plus nama aslinya bila berbeda) saat update.
+  // Backend lama yang tidak mengirim field ini tetap bekerja seperti biasa.
+  var FIELD_VERSI_BARIS = ['versiBaris', 'hashBaris', 'rowVersion', 'rowHash', '_versiBaris'];
+  function ambilVersiBaris(c) {
+    if (!c || typeof c !== 'object') return null;
+    for (var i = 0; i < FIELD_VERSI_BARIS.length; i++) {
+      var v = c[FIELD_VERSI_BARIS[i]];
+      if (v !== undefined && v !== null && String(v) !== '') {
+        return { nama: FIELD_VERSI_BARIS[i], nilai: v };
+      }
+    }
+    return null;
+  }
+  function apakahGalatBentrok(err) {
+    var code = String((err && err.code) || '').toUpperCase();
+    if (['CONFLICT', 'VERSION_CONFLICT', 'ROW_CONFLICT', 'BENTROK', 'DATA_BENTROK', 'STALE_DATA', 'VERSI_BENTROK'].indexOf(code) !== -1) return true;
+    var msg = String((err && err.message) || '').toLowerCase();
+    return msg.indexOf('bentrok') !== -1 ||
+      msg.indexOf('sudah diubah') !== -1 ||
+      msg.indexOf('versi data') !== -1 ||
+      msg.indexOf('data terbaru') !== -1 && msg.indexOf('muat ulang') !== -1;
   }
 
   function sanitizeBranding(obj) {
@@ -606,14 +678,14 @@
       var meta = window.API.getLastMeta();
       var msInfo = meta.ms != null ? meta.ms + ' ms' + (meta.cached ? ' (cache)' : '') : 'aktif';
       dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-      txt.textContent = 'Live Google Sheets';
+      txt.textContent = window.API.hasOverrideUrl() ? 'Live Google Sheets • Backend override' : 'Live Google Sheets';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer';
       latTxt.textContent = 'Tersambung Live ke Google Sheets • ' + msInfo;
       footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
 
       promoDot.className = 'w-2 h-2 rounded-full bg-emerald-300';
       promoTitle.textContent = 'Google Sheets Live';
-      promoDesc.textContent = 'Database aktif (' + allCases.length + ' baris tahapan • ' + msInfo + '). Kelola koneksi & cache server.';
+      promoDesc.textContent = 'Database aktif (' + allCases.length + ' baris tahapan • ' + msInfo + ').' + (window.API.hasOverrideUrl() ? ' Perhatian: memakai backend override dari browser ini.' : ' Kelola koneksi & cache server.');
       promoBtnText.textContent = 'Pengaturan Server';
     } else if (isPreviewOverride) {
       dot.className = 'w-2 h-2 rounded-full bg-sky-500';
@@ -644,6 +716,44 @@
     resetBtn.classList.toggle('hidden', !isPreviewOverride);
   }
 
+  function perbaruiPeringatanOverride() {
+    var box = document.getElementById('overrideWarning');
+    if (!box) return;
+    if (window.API.hasOverrideUrl()) {
+      box.textContent = 'Peringatan: aplikasi memakai backend override dari browser ini (' + maskGasUrl(window.API.getConfiguredUrl()) + '), bukan URL bawaan config.js. Login dan token hanya dikirim ke host script.google.com. Bila Anda tidak mengenali pengaturan ini, klik Reset Override Browser.';
+      box.classList.remove('hidden');
+    } else {
+      box.textContent = '';
+      box.classList.add('hidden');
+    }
+  }
+
+  // Periksa sesi tersimpan di latar tanpa memblokir tampilan publik.
+  function validasiSesiAwal() {
+    if (!isAdmin() || !window.API.isLiveMode()) {
+      sesiStatus = isAdmin() ? 'belum-terverifikasi' : 'publik';
+      updateAuthUI();
+      return;
+    }
+    sesiStatus = 'memeriksa';
+    updateAuthUI();
+    window.API.validateSession().then(function (hasil) {
+      if (hasil.status === 'terverifikasi') {
+        sesiStatus = 'terverifikasi';
+        updateAuthUI();
+        if (wajibGantiSandi()) arahkanWajibGantiSandi();
+      } else if (hasil.status === 'kedaluwarsa') {
+        sesiStatus = 'publik';
+        updateAuthUI();
+        showToast('Sesi Admin berakhir atau akun tidak aktif. Anda kini dalam Mode Publik, silakan masuk kembali bila perlu.', 'warning');
+      } else if (hasil.status === 'belum-terverifikasi') {
+        sesiStatus = 'belum-terverifikasi';
+        updateAuthUI();
+        showToast('Sesi Admin belum bisa diverifikasi karena jaringan bermasalah. Anda tetap masuk sementara, coba segarkan halaman bila menu Admin tidak bekerja.', 'warning');
+      }
+    });
+  }
+
   function updateAuthUI() {
     var logged = isAdmin();
     var user = window.API.getUser();
@@ -660,9 +770,17 @@
       avatarEl.textContent = initialsOf(displayName);
       avatarEl.className = 'w-8 h-8 rounded-full bg-[#0FA4A4] text-white text-xs font-bold flex items-center justify-center shrink-0';
       nameEl.textContent = displayName;
-      roleEl.textContent = 'Admin PTUN.PLG';
+      roleEl.textContent = wajibGantiSandi()
+        ? 'Admin • wajib ganti sandi'
+        : sesiStatus === 'belum-terverifikasi' ? 'Admin • belum terverifikasi' : 'Admin PTUN.PLG';
       ddTitle.textContent = displayName;
-      ddSub.textContent = 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
+      ddSub.textContent = wajibGantiSandi()
+        ? 'Sandi sementara wajib diganti sebelum mengubah data (' + (user.username || 'admin') + ')'
+        : sesiStatus === 'memeriksa'
+        ? 'Memeriksa sesi Admin…'
+        : sesiStatus === 'belum-terverifikasi'
+          ? 'Sesi belum terverifikasi, jaringan bermasalah (' + (user.username || 'admin') + ')'
+          : 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
       document.getElementById('adminModalSubtitle').textContent = 'Masuk sebagai ' + displayName + ' (' + user.username + ')';
     } else {
       avatarEl.textContent = 'PB';
@@ -697,6 +815,7 @@
       el.classList.toggle('hidden', !logged);
     });
 
+    perbaruiBannerWajibGantiSandi();
     if (activeView === 'cases') renderTable();
     if (activeView === 'audit') renderAuditWorkspace();
   }
@@ -2138,7 +2257,7 @@
     var yrVal = yrEl ? yrEl.value.trim() : '';
     var tahunBukuNum = yrVal && /^\d{4}$/.test(yrVal) ? Number(yrVal) : undefined;
 
-    return {
+    var payload = {
       id: editingCase ? editingCase.id : undefined,
       oldNoPerkara: editingCase ? editingCase.noPerkara : undefined,
       oldTahunBuku: editingCase ? editingCase.tahunBuku : undefined,
@@ -2155,6 +2274,12 @@
       tahap: tahap,
       detail: detail,
     };
+    var versi = editingCase ? ambilVersiBaris(editingCase) : null;
+    if (versi) {
+      payload.versiBaris = versi.nilai;
+      if (versi.nama !== 'versiBaris') payload[versi.nama] = versi.nilai;
+    }
+    return payload;
   }
 
   function handleCaseFormSubmit(e) {
@@ -2195,6 +2320,44 @@
       })
       .catch(function (err) {
         btn.disabled = false;
+        if (editingCase && apakahGalatBentrok(err)) {
+          // Isian formulir tidak disentuh. Pengguna ditawari memuat data
+          // terbaru, lalu memeriksa isian sebelum menyimpan lagi.
+          errBox.innerHTML = '';
+          var teks = document.createElement('span');
+          teks.textContent = 'Data perkara ini sudah diubah pengguna lain sejak Anda membuka formulir, jadi perubahan Anda belum disimpan agar tidak menimpa data terbaru. Isian formulir Anda tetap utuh. Muat data terbaru, periksa isian Anda, lalu simpan lagi.';
+          var btnMuat = document.createElement('button');
+          btnMuat.type = 'button';
+          btnMuat.className = 'ml-2 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer';
+          btnMuat.textContent = 'Muat Data Terbaru';
+          btnMuat.addEventListener('click', function () {
+            btnMuat.disabled = true;
+            btnMuat.textContent = 'Memuat…';
+            var idEdit = editingCase ? editingCase.id : null;
+            loadData({ force: true }).then(function (ok) {
+              if (!ok) {
+                teks.textContent = 'Gagal memuat data terbaru karena jaringan bermasalah. Isian formulir Anda tetap utuh, coba muat lagi sebentar lagi.';
+                btnMuat.disabled = false;
+                btnMuat.textContent = 'Muat Data Terbaru';
+                return;
+              }
+              var terbaru = idEdit ? findCaseById(idEdit) : null;
+              if (terbaru) {
+                // Perbarui acuan versi ke data terbaru tanpa mengubah isian.
+                editingCase = terbaru;
+                teks.textContent = 'Data terbaru sudah dimuat. Isian formulir Anda tetap utuh, silakan periksa lalu klik simpan lagi bila sudah sesuai.';
+              } else {
+                teks.textContent = 'Data terbaru sudah dimuat, tetapi perkara ini tidak ditemukan lagi. Isian formulir Anda tetap utuh, periksa daftar perkara sebelum menyimpan.';
+              }
+              btnMuat.remove();
+            });
+          });
+          errBox.appendChild(teks);
+          errBox.appendChild(btnMuat);
+          errBox.classList.remove('hidden');
+          showToast('Penyimpanan ditolak karena data sudah berubah. Isian formulir Anda tetap utuh.', 'warning');
+          return;
+        }
         errBox.textContent = err.message || 'Gagal menyimpan perkara.';
         errBox.classList.remove('hidden');
       });
@@ -2511,8 +2674,13 @@
         resetBtn();
         document.getElementById('loginPassword').value = '';
         closeLoginModal();
+        sesiStatus = 'terverifikasi';
         updateAuthUI();
-        showToast('Selamat datang, ' + (data.user.nama || data.user.username) + '!', 'success');
+        if (wajibGantiSandi()) {
+          arahkanWajibGantiSandi();
+        } else {
+          showToast('Selamat datang, ' + (data.user.nama || data.user.username) + '!', 'success');
+        }
       })
       .catch(function (err) {
         resetBtn();
@@ -2531,10 +2699,11 @@
     cfgInput.placeholder = 'Kosongkan untuk memakai URL saat ini';
     var maskedEl = document.getElementById('cfgGasUrlMasked');
     if (maskedEl) maskedEl.textContent = 'URL saat ini: ' + maskGasUrl(window.API.getConfiguredUrl()) + ' (termasker).';
+    perbaruiPeringatanOverride();
     document.getElementById('connTestResult').classList.add('hidden');
     switchAdminTab(defaultTab || 'koneksi');
 
-    var showInfo = isAdmin() && window.API.isLiveMode();
+    var showInfo = isAdmin() && window.API.isLiveMode() && !wajibGantiSandi();
     document.getElementById('adminServerInfoBox').classList.toggle('hidden', !showInfo);
     if (showInfo) loadAdminServerInfo();
 
@@ -2996,9 +3165,20 @@
   // =========================================================================
   window.addEventListener('DOMContentLoaded', function () {
     window.API.onAuthExpired(function (msg) {
+      sesiStatus = 'publik';
       updateAuthUI();
       showToast(msg || 'Sesi Admin berakhir. Silakan masuk kembali.', 'warning');
     });
+    window.API.onPasswordChangeRequired(function (msg) {
+      // Aksi tulis ditolak backend. Banner dan form Ganti Sandi dibuka;
+      // toast pesan yang sama ditampilkan pemanggil aksi dari err.message.
+      updateAuthUI();
+      bukaFormGantiSandi(msg);
+    });
+    var btnBukaGantiSandi = document.getElementById('btnBukaGantiSandi');
+    if (btnBukaGantiSandi) {
+      btnBukaGantiSandi.addEventListener('click', function () { bukaFormGantiSandi(); });
+    }
     window.API.onBackgroundRefresh(function (data) {
       if (!isPreviewOverride && data && Array.isArray(data.cases)) {
         allCases = data.cases;
@@ -3018,6 +3198,7 @@
     applyBrandingUI();
     updateAuthUI();
     updateConnectionUI();
+    validasiSesiAwal();
     loadData({ force: false });
 
     // Delegasi klik global aman (tanpa inline onclick)
@@ -3144,6 +3325,7 @@
     document.getElementById('ddLogout').addEventListener('click', function () {
       document.getElementById('profileDropdown').classList.add('hidden');
       window.API.logout().then(function () {
+        sesiStatus = 'publik';
         updateAuthUI();
         showToast('Anda telah keluar dari sesi Admin.', 'success');
       });
@@ -3409,6 +3591,12 @@
       if (!requireAdmin('menguji koneksi server')) return;
       var u = document.getElementById('cfgGasUrlInput').value.trim() || window.API.getConfiguredUrl();
       var box = document.getElementById('connTestResult');
+      if (!window.API.isValidGasUrl(u)) {
+        box.className = 'p-3 rounded-xl text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
+        box.textContent = 'URL ditolak. Gunakan URL Web App Google Apps Script dengan host script.google.com dan berakhiran /exec.';
+        box.classList.remove('hidden');
+        return;
+      }
       box.className = 'p-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-600';
       box.textContent = 'Menguji koneksi ke ' + maskGasUrl(u) + '...';
       box.classList.remove('hidden');
@@ -3430,8 +3618,12 @@
         showToast('URL saat ini tetap dipakai (' + maskGasUrl(window.API.getConfiguredUrl()) + '). Isi kolom hanya bila mengganti URL.', 'warning');
         return;
       }
-      window.API.setOverrideUrl(u);
+      if (!window.API.isValidGasUrl(u) || !window.API.setOverrideUrl(u)) {
+        showToast('URL ditolak. Gunakan URL Web App Google Apps Script dengan host script.google.com dan berakhiran /exec.', 'error');
+        return;
+      }
       window.API.clearSession();
+      sesiStatus = 'publik';
       isPreviewOverride = false;
       updateAuthUI();
       closeAdminModal();
@@ -3446,6 +3638,8 @@
       document.getElementById('cfgGasUrlInput').value = '';
       var maskedEl2 = document.getElementById('cfgGasUrlMasked');
       if (maskedEl2) maskedEl2.textContent = 'URL saat ini: ' + maskGasUrl(window.API.getConfiguredUrl()) + ' (termasker).';
+      perbaruiPeringatanOverride();
+      updateConnectionUI();
       showToast('Override URL browser direset ke konfigurasi config.js.', 'success');
     });
 
@@ -3511,12 +3705,42 @@
       btn.classList.add('opacity-60');
       window.API.call('auth.changePassword', { oldPassword: oldP, newPassword: newP })
         .then(function (r) {
-          btn.disabled = false;
-          btn.classList.remove('opacity-60');
           if (r && r.token) window.API.saveSession(r.token, window.API.getUser());
-          resetPasswordForm();
-          showFormMsg(msgBox, 'success', (r && r.message) || 'Kata sandi berhasil diperbarui.');
-          showToast('Kata sandi Admin berhasil diperbarui.', 'success');
+          // api.js sudah membersihkan tanda wajibGantiSandi di sesi
+          // tersimpan. Verifikasi sesi untuk memastikan pengguna bisa
+          // langsung bekerja lagi, atau perlu masuk ulang bila backend
+          // mencabut sesi lama tanpa memberi token baru.
+          return window.API.validateSession().then(function (hasil) {
+            btn.disabled = false;
+            btn.classList.remove('opacity-60');
+            resetPasswordForm();
+            if (hasil.status === 'kedaluwarsa') {
+              sesiStatus = 'publik';
+              updateAuthUI();
+              closeAdminModal();
+              openLoginModal();
+              var errLogin = document.getElementById('loginError');
+              if (errLogin) {
+                errLogin.textContent = 'Kata sandi berhasil diganti. Sesi lama sudah tidak berlaku, silakan masuk kembali dengan kata sandi baru Anda.';
+                errLogin.classList.remove('hidden');
+              }
+              showToast('Kata sandi berhasil diganti. Silakan masuk kembali dengan kata sandi baru Anda.', 'success');
+              return;
+            }
+            sesiStatus = hasil.status === 'terverifikasi' ? 'terverifikasi' : sesiStatus;
+            updateAuthUI();
+            if (wajibGantiSandi()) {
+              showFormMsg(msgBox, 'warning', 'Kata sandi sudah diganti, tetapi server masih menandai akun ini wajib ganti sandi. Coba keluar lalu masuk kembali, atau hubungi Administrator bila tetap muncul.');
+              showToast('Kata sandi diganti, tetapi tanda wajib ganti masih aktif di server.', 'warning');
+              return;
+            }
+            var pesanSukses = (r && r.message) || 'Kata sandi berhasil diperbarui.';
+            if (hasil.status === 'belum-terverifikasi') {
+              pesanSukses += ' Sesi belum bisa diverifikasi karena jaringan bermasalah, coba segarkan halaman bila menu Admin tidak bekerja.';
+            }
+            showFormMsg(msgBox, 'success', pesanSukses);
+            showToast('Kata sandi Admin berhasil diperbarui. Anda kini bisa mengubah data.', 'success');
+          });
         })
         .catch(function (err) {
           btn.disabled = false;
