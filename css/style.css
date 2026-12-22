@@ -426,3 +426,77 @@ body {
 .quick-action-item.hidden {
   display: none !important;
 }
+
+/* B-05: tombol sortir header tabel (tampilan layar mengikuti header lama) */
+.sort-btn {
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  white-space: inherit;
+}
+.sort-btn:hover { color: #0B6F78; }
+.sort-btn [data-sort-ind] { color: #0B6F78; font-size: 9px; }
+
+/* B-08: cetak ringan — hanya @media print, tampilan layar tidak berubah.
+   Sembunyikan navigasi/tombol/kontrol, tabel terbaca, hindari potong kartu. */
+@media print {
+  @page { margin: 12mm; }
+  .no-print,
+  #appSidebar,
+  #mobileSidebarBackdrop,
+  #topUtilityBar,
+  #toastContainer,
+  #dataLoadBanner,
+  #caseModal,
+  #caseFormModal,
+  #deleteModal,
+  #importModal,
+  #adminModal,
+  #loginModal,
+  select,
+  input,
+  textarea {
+    display: none !important;
+  }
+  #appMainShell {
+    margin-left: 0 !important;
+    padding-left: 0 !important;
+    min-height: auto !important;
+  }
+  body { background-color: #FFFFFF !important; }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .crm-card, .shadow-sm, .shadow-md, .shadow-lg, .shadow-2xl {
+    box-shadow: none !important;
+    border: 1px solid #DDE4EC !important;
+  }
+  .print-break-inside, .crm-card { break-inside: avoid; }
+  .table-scroll-wrapper { overflow: visible !important; }
+  table {
+    width: 100% !important;
+    font-size: 10px !important;
+    border-collapse: collapse !important;
+  }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th, td {
+    padding: 4px 6px !important;
+    border-bottom: 1px solid #E6ECF2 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .sort-btn [data-sort-ind] { display: none !important; }
+  canvas { max-width: 100% !important; }
+  .pipeline-chevron, .nav-badge {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

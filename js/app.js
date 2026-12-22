@@ -206,6 +206,10 @@
   var activeStageFilter = 'ALL';
   var activeStatusFilter = 'ALL';
   var searchQuery = '';
+  var activeSortKey = null; // B-05: kunci sortir tabel Semua Perkara
+  var activeSortDir = 1; // 1 = naik, -1 = turun
+  var dataLoadState = 'loading'; // B-09: 'loading' | 'ready' | 'error'
+  var dataLoadError = '';
   var doughnutMode = 'stage'; // 'stage' (default 4 warna seperti referensi) | 'status'
 
   var currentModalCase = null;
@@ -579,7 +583,7 @@
 
       promoDot.className = 'w-2 h-2 rounded-full bg-emerald-300';
       promoTitle.textContent = 'Google Sheets Live';
-      promoDesc.textContent = 'Database aktif (' + allCases.length + ' perkara • ' + msInfo + '). Kelola koneksi & cache server.';
+      promoDesc.textContent = 'Database aktif (' + allCases.length + ' baris tahapan • ' + msInfo + '). Kelola koneksi & cache server.';
       promoBtnText.textContent = 'Pengaturan Server';
     } else if (isPreviewOverride) {
       dot.className = 'w-2 h-2 rounded-full bg-sky-500';
@@ -590,13 +594,15 @@
 
       promoDot.className = 'w-2 h-2 rounded-full bg-sky-200';
       promoTitle.textContent = 'Preview File Excel';
-      promoDesc.textContent = 'Menampilkan ' + allCases.length + ' perkara dari ' + lastSourceLabel + '.';
+      promoDesc.textContent = 'Menampilkan ' + allCases.length + ' baris tahapan dari ' + lastSourceLabel + '.';
       promoBtnText.textContent = 'Atur Koneksi API';
     } else {
       dot.className = 'w-2 h-2 rounded-full bg-amber-500';
       txt.textContent = 'Mode Preview Lokal';
       btn.className = 'no-print inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer';
-      latTxt.textContent = 'Mode Preview Lokal (64 data 2026) — hubungkan URL GAS untuk database Google Sheets';
+      latTxt.textContent = dataLoadState === 'ready'
+        ? 'Mode Preview Lokal (' + allCases.length + ' baris tahapan) — hubungkan URL GAS untuk database Google Sheets'
+        : 'Mode Preview Lokal — hubungkan URL GAS untuk database Google Sheets';
       footerInfo.textContent = (branding && branding.footerRight) ? branding.footerRight : getAutoFooterSyncText();
 
       promoDot.className = 'w-2 h-2 rounded-full bg-amber-300';
@@ -668,49 +674,100 @@
   // =========================================================================
   // MUAT DATA & FILTER TAHUN
   // =========================================================================
+  // B-09: banner keadaan data. Awal = "Memuat data…", gagal = pesan jelas;
+  // tidak pernah menampilkan 0 perkara seolah database kosong.
+  function setDataLoadBanner() {
+    var banner = document.getElementById('dataLoadBanner');
+    if (!banner) return;
+    var text = document.getElementById('dataLoadBannerText');
+    var retry = document.getElementById('btnRetryLoadData');
+    var baseCls = 'no-print crm-card px-4 py-3 flex items-center justify-between gap-3 text-xs font-semibold ';
+    if (dataLoadState === 'ready') {
+      banner.classList.add('hidden');
+      return;
+    }
+    banner.classList.remove('hidden');
+    if (dataLoadState === 'error') {
+      banner.className = baseCls + 'text-rose-700 border-rose-200 bg-rose-50';
+      text.textContent = allCases.length > 0
+        ? 'Gagal menyegarkan data dari backend (' + dataLoadError + '). Menampilkan data terakhir yang berhasil dimuat.'
+        : 'Gagal memuat data dari backend: ' + dataLoadError + ' — data belum tampil, ini bukan berarti 0 perkara. Periksa koneksi lalu coba lagi.';
+      if (retry) retry.classList.remove('hidden');
+    } else {
+      banner.className = baseCls + 'text-slate-600';
+      text.textContent = 'Memuat data…';
+      if (retry) retry.classList.add('hidden');
+    }
+  }
+
   function loadData(opts) {
     var o = opts || {};
+    if (allCases.length === 0) {
+      dataLoadState = 'loading';
+      setDataLoadBanner();
+    }
     return window.API.fetchPerkaraList(o)
       .then(function (data) {
-        if (!data || !Array.isArray(data.cases)) return;
+        if (!data || !Array.isArray(data.cases)) {
+          throw new Error('Respons backend tidak berisi daftar perkara yang valid.');
+        }
         allCases = data.cases;
         if (o.resetOverride) isPreviewOverride = false;
         lastSyncText = data.lastSync || '';
         if (data.branding) syncBrandingFromServer(data.branding);
+        dataLoadState = 'ready';
+        dataLoadError = '';
+        setDataLoadBanner();
         populateYearSelectors();
         refreshAllViews();
         updateConnectionUI();
+        return true;
       })
       .catch(function (err) {
-        showToast(err.message || 'Gagal memuat data dari Google Sheets.', 'error');
-        if (allCases.length === 0) {
-          allCases = (window.SEED_FALLBACK_CASES || []).slice();
-          populateYearSelectors();
-          refreshAllViews();
-        }
+        // B-09: error tidak ditelan menjadi data seed/angka 0.
+        dataLoadState = 'error';
+        dataLoadError = (err && err.message) || 'Backend tidak terjangkau.';
+        showToast('Gagal memuat data: ' + dataLoadError, 'error');
+        setDataLoadBanner();
         updateConnectionUI();
+        return false;
       });
   }
 
   function populateYearSelectors() {
+    // B-04: filter tahun menyaring tahun tanggal DAFTAR atau PUTUS tahapan
+    // (lihat getCasesForYearFilter), bukan tahun nomor perkara. Opsi tahun
+    // diambil lengkap dari kedua tanggal itu di data.
     var yearSet = {};
+    var trendYearSet = {};
     allCases.forEach(function (c) {
-      if (window.Analytics.isValidDateStr(c.daftar)) yearSet[c.daftar.slice(0, 4)] = true;
+      if (window.Analytics.isValidDateStr(c.daftar)) {
+        yearSet[c.daftar.slice(0, 4)] = true;
+        trendYearSet[c.daftar.slice(0, 4)] = true; // tren "masuk" = tanggal daftar
+      }
       if (window.Analytics.isValidDateStr(c.putus)) yearSet[c.putus.slice(0, 4)] = true;
     });
     var years = Object.keys(yearSet).map(Number).sort(function (a, b) { return b - a; });
     if (years.length === 0) years = [2026];
+    var trendYears = Object.keys(trendYearSet).map(Number).sort(function (a, b) { return b - a; });
+    if (trendYears.length === 0) trendYears = years;
 
-    var yf = document.getElementById('yearFilter');
+    var optionsHtml = '<option value="ALL">Semua tahun (' + allCases.length + ' baris tahapan)</option>' +
+      years.map(function (y) { return '<option value="' + y + '">Daftar/putus ' + y + '</option>'; }).join('');
     var prevYf = activeYearFilter;
-    yf.innerHTML = '<option value="ALL">Semua Data (' + allCases.length + ')</option>' +
-      years.map(function (y) { return '<option value="' + y + '">Tahun ' + y + '</option>'; }).join('');
-    yf.value = (prevYf !== 'ALL' && years.indexOf(Number(prevYf)) !== -1) ? String(prevYf) : 'ALL';
-    activeYearFilter = yf.value;
+    var resolved = (prevYf !== 'ALL' && years.indexOf(Number(prevYf)) !== -1) ? String(prevYf) : 'ALL';
+    activeYearFilter = resolved;
+    // B-05: select dashboard dan Semua Perkara selalu sinkron (makna sama).
+    ['yearFilter', 'casesYearFilter'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = optionsHtml;
+      el.value = resolved;
+    });
 
     var tf = document.getElementById('trendYearSelect');
-    if (years.indexOf(Number(activeTrendYear)) === -1) activeTrendYear = years[0];
-    tf.innerHTML = years.map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join('');
+    if (trendYears.indexOf(Number(activeTrendYear)) === -1) activeTrendYear = trendYears[0];
+    tf.innerHTML = trendYears.map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join('');
     tf.value = String(activeTrendYear);
   }
 
@@ -751,8 +808,10 @@
 
     // 1. 4 Kartu KPI + Ring Gauge
     document.getElementById('kpiTotal').textContent = m.total;
-    document.getElementById('kpiTotalSub').textContent =
-      m.byStage.Banding.total + ' Bnd • ' + m.byStage.Kasasi.total + ' Kas • ' + m.byStage.PK.total + ' PK • ' + m.byStage.Eksekusi.total + ' Eks';
+    var kpiTotalSub = document.getElementById('kpiTotalSub');
+    kpiTotalSub.textContent =
+      m.byStage.Banding.total + ' Bnd • ' + m.byStage.Kasasi.total + ' Kas • ' + m.byStage.PK.total + ' PK • ' + m.byStage.Eksekusi.total + ' Eks • ' + m.uniqueCaseCount + ' nomor unik';
+    kpiTotalSub.title = 'Total adalah baris tahapan (satu nomor perkara bisa muncul di beberapa tahapan); ' + m.uniqueCaseCount + ' nomor perkara unik pada cakupan filter ini.';
 
     document.getElementById('kpiProses').textContent = m.proses;
     document.getElementById('kpiProsesSub').textContent = formatNumberID(m.pctProses, 1) + '% aktif berjalan';
@@ -761,7 +820,7 @@
     document.getElementById('kpiSelesaiSub').textContent = 'Rata-rata putus ' + formatNumberID(m.overallAvgPutus, 1) + ' hr';
 
     document.getElementById('kpiRatePct').textContent = formatNumberID(m.pctSelesai, 1) + '%';
-    document.getElementById('kpiRateSub').textContent = m.selesai + ' / ' + m.total + ' Perkara';
+    document.getElementById('kpiRateSub').textContent = m.selesai + ' / ' + m.total + ' baris tahapan selesai';
 
     var ringCirc = 2 * Math.PI * 24; // 150.796
     var ringOffset = ringCirc * (1 - Math.min(100, Math.max(0, m.pctSelesai)) / 100);
@@ -771,16 +830,18 @@
     renderPipelineBoard(m);
 
     // 3. Progres Penyelesaian (Semicircle Gauge + Mini Monthly Bar)
-    document.getElementById('progTotal').textContent = m.total + ' Perkara';
-    document.getElementById('progSelesai').textContent = m.selesai + ' Perkara';
-    document.getElementById('progProses').textContent = m.proses + ' Perkara';
+    document.getElementById('progTotal').textContent = m.total + ' baris (' + m.uniqueCaseCount + ' nomor unik)';
+    document.getElementById('progMasukTrendLabel').textContent = 'Masuk (daftar) ' + trendY + ' saja';
+    document.getElementById('progMasukTrend').textContent = m.masukTrendYearCount + ' baris';
+    document.getElementById('progSelesai').textContent = m.selesai + ' baris';
+    document.getElementById('progProses').textContent = m.proses + ' baris';
     document.getElementById('semiGaugeText').textContent = Math.round(m.pctSelesai) + '%';
 
     var semiLen = Math.PI * 80; // 251.327
     var semiOffset = semiLen * (1 - Math.min(100, Math.max(0, m.pctSelesai)) / 100);
     document.getElementById('semiGaugeArc').setAttribute('stroke-dashoffset', semiOffset.toFixed(1));
 
-    document.getElementById('miniMonthlyLabel').textContent = 'Masuk per Bulan (' + trendY + ')';
+    document.getElementById('miniMonthlyLabel').textContent = 'Baris tahapan masuk (tgl daftar) per Bulan (' + trendY + ')';
     document.getElementById('miniMonthlyPeak').textContent = m.peakMonth.count > 0 ? ('Puncak: ' + m.peakMonth.label + ' (' + m.peakMonth.count + ')') : '-';
     renderMiniMonthlyChart(m);
 
@@ -789,7 +850,11 @@
     var bTot = m.byStage.Banding.total;
     var b2kPct = bTot ? (m.bandingToKasasiCount / bTot) * 100 : 0;
     document.getElementById('ratioB2kVal').textContent = formatNumberID(b2kPct, 1) + '%';
-    document.getElementById('ratioB2kSub').textContent = m.bandingToKasasiCount + ' dari ' + bTot + ' Banding';
+    document.getElementById('ratioB2kSub').textContent = m.bandingToKasasiCount + ' nomor unik dari ' + bTot + ' baris Banding';
+    document.getElementById('ratioB2kRecon').textContent =
+      'Rekonsiliasi cakupan filter dashboard ini: total ' + m.kasasiTotalRows + ' baris Kasasi = ' +
+      m.kasasiLinkedRows + ' terhubung ke Banding + ' + m.kasasiUnlinkedRows +
+      ' tanpa baris Banding pada cakupan ini (bandingnya di luar cakupan filter, tidak tercatat di kertas kerja ini, atau format nomornya berbeda).';
 
     // 5. Kinerja & Durasi Tahapan (Leaderboard)
     renderStageLeaderboard(m);
@@ -884,7 +949,7 @@
               '</div>' +
             '</button>';
           }).join('')
-        : '<p class="text-[11px] text-slate-400 px-2 py-4 text-center">Tidak ada perkara</p>';
+        : '<p class="text-[11px] text-slate-400 px-2 py-4 text-center">Tidak ada baris tahapan</p>';
 
       var moreBtn = rem > 0
         ? '<button type="button" data-jump-view="' + col.jumpView + '" data-jump-stage="' + col.jumpStage + '" class="no-print text-[10.5px] font-semibold text-slate-500 hover:text-[#0FA4A4] px-1.5 pt-1 text-left cursor-pointer">+' + rem + ' lainnya</button>'
@@ -893,7 +958,7 @@
       return '<div class="flex flex-col min-w-0">' +
         '<button type="button" data-jump-view="' + col.jumpView + '" data-jump-stage="' + col.jumpStage + '" class="pipeline-chevron ' + col.cls + ' text-left cursor-pointer" style="background-color:' + col.bg + '">' +
           '<p class="text-[11.5px] font-bold leading-tight truncate">' + escapeHtml(col.title) + '</p>' +
-          '<p class="text-[10px] text-white/85 mt-0.5 tabular-nums">' + col.count + ' Perkara</p>' +
+          '<p class="text-[10px] text-white/85 mt-0.5 tabular-nums">' + col.count + ' baris tahapan</p>' +
         '</button>' +
         '<div class="px-1.5 py-1.5 mt-1.5 mb-1 rounded-lg bg-[#F8FAFC] border border-[#E6ECF2] text-[10px] font-semibold text-[#10203A] truncate" title="' + escapeHtml(col.sub) + '">' +
           escapeHtml(col.sub) +
@@ -923,7 +988,7 @@
       data: {
         labels: MONTHS_ID,
         datasets: [{
-          label: 'Perkara Masuk',
+          label: 'Baris Tahapan Masuk (daftar)',
           data: vals,
           backgroundColor: colors,
           borderRadius: 4,
@@ -937,7 +1002,7 @@
           legend: { display: false },
           tooltip: {
             callbacks: {
-              label: function (ctx) { return ' ' + ctx.parsed.y + ' Perkara'; },
+              label: function (ctx) { return ' ' + ctx.parsed.y + ' baris tahapan'; },
             },
           },
         },
@@ -965,7 +1030,7 @@
       : ['#0FA4A4', '#F05A4A'];
 
     document.getElementById('doughnutCenterVal').textContent = m.total;
-    document.getElementById('doughnutCenterLbl').textContent = 'Total Perkara';
+    document.getElementById('doughnutCenterLbl').textContent = 'Baris Tahapan';
 
     chartDoughnut = new Chart(canvas.getContext('2d'), {
       type: 'doughnut',
@@ -1158,7 +1223,7 @@
           legend: { display: false },
           tooltip: {
             callbacks: {
-              label: function (c) { return ' Kumulatif: ' + c.parsed.y + ' Perkara'; },
+              label: function (c) { return ' Kumulatif: ' + c.parsed.y + ' baris tahapan'; },
             },
           },
         },
@@ -1173,18 +1238,118 @@
   // =========================================================================
   // RENDER VIEW 2: TABEL EKSPLORASI PERKARA
   // =========================================================================
+  // B-02: angka polos hanya cocok sebagai SEGMEN nomor perkara
+  // ("23" cocok pada 23/G/2026, tidak cocok pada 123/... atau tanggal).
+  // Teks (nama dsb.) tetap substring, nama majemuk ber-'/' dicocokkan
+  // per bagian; kueri menyerupai nomor sebagai urutan segmen utuh.
+  function matchesSearch(c, q) {
+    if (/^\d+$/.test(q)) {
+      var target = q.replace(/^0+(?=\d)/, '');
+      var segments = String(c.noPerkara || '').toLowerCase().split(/[^a-z0-9]+/);
+      return segments.some(function (seg) {
+        return /^\d+$/.test(seg) && seg.replace(/^0+(?=\d)/, '') === target;
+      });
+    }
+    if (q.indexOf('/') !== -1) {
+      // Hanya kueri yang menyerupai nomor yang masuk cabang nomor: diawali
+      // angka ("23/G", "23/G/2026"), atau segmen-segmen tanpa spasi dengan
+      // minimal satu segmen angka murni ("UP/23/2026", "G/2026"). Kueri teks
+      // ber-'/' lain (nama majemuk "alpha / beta", teks tahap) dicocokkan
+      // per bagian di bawah, bukan sebagai nomor.
+      var qSegments = q.split('/').map(function (seg) { return seg.trim(); })
+        .filter(function (seg) { return seg; });
+      var looksLikeNumber = /^\d/.test(q) || (qSegments.length > 0 &&
+        qSegments.every(function (seg) { return /^[a-z0-9.-]+$/.test(seg); }) &&
+        qSegments.some(function (seg) { return /^\d+$/.test(seg); }));
+      if (looksLikeNumber) {
+        // Nomor lengkap/sebagian: cocok sebagai urutan segmen utuh, sehingga
+        // "23/G/2026" tidak ikut mencocokkan "123/G/2026", dan kueri nomor
+        // tidak kembali menjadi substring nama/tanggal.
+        return [c.noPerkara, c.noUpaya].some(function (field) {
+          var f = String(field || '').toLowerCase();
+          var idx = f.indexOf(q);
+          while (idx !== -1) {
+            var beforeOk = idx === 0 || f.charAt(idx - 1) === '/' || f.charAt(idx - 1) === ' ';
+            var after = f.charAt(idx + q.length);
+            var afterOk = after === '' || after === '/' || after === ' ';
+            if (beforeOk && afterOk) return true;
+            idx = f.indexOf(q, idx + 1);
+          }
+          return false;
+        });
+      }
+      // Teks ber-'/': tiap bagian kueri harus substring bidang teks yang
+      // sama, sehingga "alpha / beta" cocok pada nama majemuk
+      // "Dummy Alpha / Dummy Beta" (bukan substring literal utuh), tanpa
+      // mencampur bagian dari bidang berbeda. Bila tidak, literal substring
+      // lama di bawah tetap berlaku (mis. kode huruf pada nomor upaya).
+      if (qSegments.length === 0) {
+        return [c.pemohon, c.tahap, c.stage].some(function (field) {
+          return String(field || '').indexOf('/') !== -1;
+        });
+      }
+      var textMatch = [c.pemohon, c.tahap, c.stage].some(function (field) {
+        var f = String(field || '').toLowerCase();
+        return qSegments.every(function (part) { return f.indexOf(part) !== -1; });
+      });
+      if (textMatch) return true;
+    }
+    var hay = (c.noPerkara + ' ' + c.pemohon + ' ' + c.noUpaya + ' ' + c.tahap + ' ' + c.stage).toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  // B-05: nilai sortir per kolom; kosong/tidak valid selalu di akhir.
+  function caseSortValue(c, key) {
+    if (key === 'durasi') {
+      var d = window.Analytics.diffDays(c.daftar, c.putus);
+      if (d === null) d = window.Analytics.diffDays(c.daftar, c.kirim);
+      return d;
+    }
+    if (key === 'daftar' || key === 'putus') {
+      return window.Analytics.isValidDateStr(c[key]) ? c[key] : null;
+    }
+    if (key === 'status') return String((c.status || '') + ' ' + (c.tahap || '')).toLowerCase();
+    var v = String(c[key] === null || c[key] === undefined ? '' : c[key]).trim().toLowerCase();
+    return v && v !== '-' ? v : null;
+  }
+
+  function sortCases(list) {
+    if (!activeSortKey) return list;
+    return list.slice().sort(function (a, b) {
+      var va = caseSortValue(a, activeSortKey);
+      var vb = caseSortValue(b, activeSortKey);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      var cmp = (typeof va === 'number' && typeof vb === 'number')
+        ? va - vb
+        : String(va).localeCompare(String(vb), 'id', { numeric: true });
+      return cmp * activeSortDir;
+    });
+  }
+
+  function updateSortIndicators() {
+    document.querySelectorAll('[data-sort-ind]').forEach(function (el) {
+      var key = el.getAttribute('data-sort-ind');
+      el.textContent = key === activeSortKey ? (activeSortDir === 1 ? '▲' : '▼') : '';
+    });
+    document.querySelectorAll('[data-sort-th]').forEach(function (th) {
+      var key = th.getAttribute('data-sort-th');
+      if (key === activeSortKey) th.setAttribute('aria-sort', activeSortDir === 1 ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+    });
+  }
+
   function getFilteredCases() {
     var base = getCasesForYearFilter();
     var q = searchQuery.trim().toLowerCase();
-    return base.filter(function (c) {
+    var filtered = base.filter(function (c) {
       if (activeStageFilter !== 'ALL' && c.stage !== activeStageFilter) return false;
       if (activeStatusFilter !== 'ALL' && c.status !== activeStatusFilter) return false;
-      if (q) {
-        var hay = (c.noPerkara + ' ' + c.pemohon + ' ' + c.noUpaya + ' ' + c.tahap + ' ' + c.stage).toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
+      if (q && !matchesSearch(c, q)) return false;
       return true;
     });
+    return sortCases(filtered);
   }
 
   function updateStageTabsUI() {
@@ -1204,7 +1369,12 @@
     var showAdmin = isAdmin();
 
     document.getElementById('exportCount').textContent = filtered.length;
-    document.getElementById('tableSummaryText').textContent = 'Menampilkan ' + filtered.length + ' dari ' + yearCases.length + ' perkara';
+    updateSortIndicators();
+    document.getElementById('tableSummaryText').textContent = dataLoadState === 'loading' && allCases.length === 0
+      ? 'Memuat data…'
+      : dataLoadState === 'error' && allCases.length === 0
+        ? 'Data gagal dimuat dari backend — bukan 0 perkara.'
+        : 'Menampilkan ' + filtered.length + ' dari ' + yearCases.length + ' baris tahapan';
 
     if (filtered.length === 0) {
       tbody.innerHTML = '';
@@ -1262,17 +1432,31 @@
   function renderQcWorkspace() {
     var m = window.Analytics.computeMetrics(getCasesForYearFilter(), activeTrendYear);
     var sumBadge = document.getElementById('qcViewSummary');
-    sumBadge.textContent = m.qcFindings.length + ' Temuan QC • ' + m.waitingReturn.length + ' Tunggu Berkas';
+    sumBadge.textContent = m.qcFindings.length + ' Temuan QC • ' + m.completionNotes.length + ' Perlu Dilengkapi/Verifikasi • ' + m.waitingReturn.length + ' Tunggu Berkas';
 
     var fList = document.getElementById('qcViewFindingsList');
     if (m.qcFindings.length === 0) {
-      fList.innerHTML = '<li class="p-3 rounded-xl bg-emerald-50 text-emerald-700 font-medium">Tidak ada anomali QC terdeteksi. Data bersih!</li>';
+      fList.innerHTML = '<li class="p-3 rounded-xl bg-emerald-50 text-emerald-700 font-medium">Tidak ada anomali pada aturan QC yang diperiksa (lihat definisi di atas) dalam cakupan filter tahun daftar/putus aktif. Ini bukan jaminan seluruh checklist/data lengkap.</li>';
     } else {
       fList.innerHTML = m.qcFindings.map(function (f) {
         return '<li class="p-3 rounded-xl bg-rose-50/60 border border-rose-100">' +
           '<button type="button" data-open-id="' + escapeHtml(f.caseId) + '" class="w-full text-left cursor-pointer group">' +
             '<p class="font-bold text-[#10203A] group-hover:text-[#F05A4A]">' + escapeHtml(f.title) + '</p>' +
             '<p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">' + escapeHtml(f.message) + '</p>' +
+          '</button>' +
+        '</li>';
+      }).join('');
+    }
+
+    var cList = document.getElementById('qcViewCompletionList');
+    if (m.completionNotes.length === 0) {
+      cList.innerHTML = '<li class="p-3 rounded-xl bg-emerald-50 text-emerald-700 font-medium">Tidak ada catatan perlu dilengkapi/verifikasi pada cakupan ini.</li>';
+    } else {
+      cList.innerHTML = m.completionNotes.map(function (n) {
+        return '<li class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">' +
+          '<button type="button" data-open-id="' + escapeHtml(n.caseId) + '" class="w-full text-left cursor-pointer group">' +
+            '<p class="font-bold text-[#10203A] group-hover:text-amber-700">' + escapeHtml(n.title) + '</p>' +
+            '<p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">' + escapeHtml(n.message) + '</p>' +
           '</button>' +
         '</li>';
       }).join('');
@@ -1297,7 +1481,8 @@
     var bTot = m.byStage.Banding.total;
     var b2kPct = bTot ? formatNumberID((m.bandingToKasasiCount / bTot) * 100, 1) : '0,0';
     var html = '<li class="p-3 rounded-xl bg-[#EDFBFB] border border-[#CBEFEE]">' +
-      '<p class="font-bold text-[#0B6F78]">Banding → Kasasi: ' + m.bandingToKasasiCount + ' dari ' + bTot + ' (' + b2kPct + '%)</p>' +
+      '<p class="font-bold text-[#0B6F78]">Banding → Kasasi: ' + m.bandingToKasasiCount + ' nomor unik dari ' + bTot + ' baris Banding (' + b2kPct + '%)</p>' +
+      '<p class="text-[11px] text-slate-600 mt-1 leading-relaxed">Rekonsiliasi cakupan filter tahun ini: total ' + m.kasasiTotalRows + ' baris Kasasi = ' + m.kasasiLinkedRows + ' terhubung ke Banding + ' + m.kasasiUnlinkedRows + ' tanpa baris Banding pada cakupan ini (bandingnya di luar cakupan filter, tidak tercatat di kertas kerja ini, atau format nomornya berbeda).</p>' +
       '<div class="flex flex-wrap gap-1.5 mt-2">' +
       m.bandingToKasasiNums.slice(0, 10).map(function (noP) {
         var shortN = noP.replace('/PTUN.PLG', '');
@@ -1456,11 +1641,22 @@
 
     var qcAll = window.Analytics.detectQcFindings(allCases);
     var myQc = qcAll.filter(function (f) { return f.caseId === c.id || (f.stage === c.stage && f.noPerkara === c.noPerkara && f.type === 'DUP_NO'); });
+    var myNotes = window.Analytics.detectCompletionNotes(allCases).filter(function (n) {
+      return n.caseId === c.id ||
+        (n.type === 'NAME_DIFF' && window.Analytics.normalizeNoPerkara(n.noPerkara) === window.Analytics.normalizeNoPerkara(c.noPerkara));
+    });
     var qcBox = document.getElementById('modalQcAlert');
-    if (myQc.length > 0) {
+    if (myQc.length > 0 || myNotes.length > 0) {
       qcBox.classList.remove('hidden');
-      qcBox.innerHTML = '<p class="font-bold flex items-center gap-1.5"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>Catatan Audit Data (QC)</p>' +
-        myQc.map(function (q) { return '<p>&bull; ' + escapeHtml(q.message) + '</p>'; }).join('');
+      qcBox.innerHTML =
+        (myQc.length > 0
+          ? '<p class="font-bold flex items-center gap-1.5"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>Temuan Audit Data (QC)</p>' +
+            myQc.map(function (q) { return '<p>&bull; ' + escapeHtml(q.message) + '</p>'; }).join('')
+          : '') +
+        (myNotes.length > 0
+          ? '<p class="font-bold mt-1">Perlu dilengkapi / perlu verifikasi (bukan anomali QC)</p>' +
+            myNotes.map(function (n) { return '<p>&bull; ' + escapeHtml(n.message) + '</p>'; }).join('')
+          : '');
     } else {
       qcBox.classList.add('hidden');
     }
@@ -1860,12 +2056,15 @@
     document.getElementById('statusFilter').value = 'ALL';
     document.getElementById('statusFilterTop').value = 'ALL';
     isPreviewOverride = true;
+    dataLoadState = 'ready';
+    dataLoadError = '';
+    setDataLoadBanner();
     lastSourceLabel = pendingImportFileName;
     populateYearSelectors();
     refreshAllViews();
     updateConnectionUI();
     closeImportModal();
-    showToast('Preview lokal diterapkan: ' + allCases.length + ' perkara dari ' + pendingImportFileName + '.', 'success');
+    showToast('Preview lokal diterapkan: ' + allCases.length + ' baris tahapan dari ' + pendingImportFileName + '.', 'success');
   }
 
   function syncImportToGoogleSheets() {
@@ -2352,14 +2551,14 @@
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast('Berhasil mengekspor ' + filtered.length + ' perkara ke CSV.', 'success');
+    showToast('Berhasil mengekspor ' + filtered.length + ' baris tahapan ke CSV.', 'success');
   }
 
   function triggerRefreshData() {
     isPreviewOverride = false;
     var opts = window.API.isLiveMode() ? { force: true, hardRefresh: isAdmin(), resetOverride: true } : { resetOverride: true };
-    loadData(opts).then(function () {
-      showToast(window.API.isLiveMode() ? 'Data disegarkan dari Google Sheets.' : 'Data preview dikembalikan ke bawaan.', 'success');
+    loadData(opts).then(function (ok) {
+      if (ok) showToast(window.API.isLiveMode() ? 'Data disegarkan dari Google Sheets.' : 'Data preview dikembalikan ke bawaan.', 'success');
     });
   }
 
@@ -2374,6 +2573,9 @@
     window.API.onBackgroundRefresh(function (data) {
       if (!isPreviewOverride && data && Array.isArray(data.cases)) {
         allCases = data.cases;
+        dataLoadState = 'ready';
+        dataLoadError = '';
+        setDataLoadBanner();
         lastSyncText = data.lastSync || '';
         if (data.branding) syncBrandingFromServer(data.branding);
         populateYearSelectors();
@@ -2383,6 +2585,7 @@
     });
 
     window.API.warmUp();
+    setDataLoadBanner();
     applyBrandingUI();
     updateAuthUI();
     updateConnectionUI();
@@ -2531,14 +2734,34 @@
     });
 
     // Filter controls (Dashboard & Cases view sinkron)
-    document.getElementById('yearFilter').addEventListener('change', function (e) {
+    function onYearFilterChange(e) {
       activeYearFilter = e.target.value;
+      ['yearFilter', 'casesYearFilter'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.value = activeYearFilter;
+      });
       refreshAllViews();
+    }
+    document.getElementById('yearFilter').addEventListener('change', onYearFilterChange);
+    document.getElementById('casesYearFilter').addEventListener('change', onYearFilterChange);
+    document.getElementById('btnRetryLoadData').addEventListener('click', function () {
+      loadData({ force: true }).then(function (ok) {
+        if (ok) showToast('Data berhasil dimuat.', 'success');
+      });
+    });
+    document.querySelectorAll('.sort-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-sort-key');
+        if (activeSortKey === key) activeSortDir = -activeSortDir;
+        else { activeSortKey = key; activeSortDir = 1; }
+        renderTable();
+      });
     });
     document.getElementById('trendYearSelect').addEventListener('change', function (e) {
       activeTrendYear = Number(e.target.value);
       activeYearFilter = 'ALL';
       document.getElementById('yearFilter').value = 'ALL';
+      document.getElementById('casesYearFilter').value = 'ALL';
       refreshAllViews();
     });
     document.getElementById('statusFilterTop').addEventListener('change', function (e) {

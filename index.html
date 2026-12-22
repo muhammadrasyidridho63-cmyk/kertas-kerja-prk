@@ -53,7 +53,7 @@
   <!-- SheetJS (xlsx) dengan fallback dinamis di excel-parser.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=3.2.1" />
+  <link rel="stylesheet" href="css/style.css?v=3.2.2" />
 </head>
 <body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
@@ -111,7 +111,7 @@
             <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Banding</span>
           </span>
-          <span id="navBadgeBanding" class="nav-badge">0</span>
+          <span id="navBadgeBanding" class="nav-badge">…</span>
         </button>
 
         <button type="button" data-nav-view="cases" data-nav-stage="Kasasi" class="nav-item">
@@ -119,7 +119,7 @@
             <i data-lucide="landmark" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Kasasi</span>
           </span>
-          <span id="navBadgeKasasi" class="nav-badge">0</span>
+          <span id="navBadgeKasasi" class="nav-badge">…</span>
         </button>
 
         <button type="button" data-nav-view="cases" data-nav-stage="PK" class="nav-item">
@@ -127,7 +127,7 @@
             <i data-lucide="file-search" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Peninjauan Kembali</span>
           </span>
-          <span id="navBadgePK" class="nav-badge">0</span>
+          <span id="navBadgePK" class="nav-badge">…</span>
         </button>
 
         <button type="button" data-nav-view="cases" data-nav-stage="Eksekusi" class="nav-item">
@@ -135,7 +135,7 @@
             <i data-lucide="gavel" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Eksekusi</span>
           </span>
-          <span id="navBadgeEksekusi" class="nav-badge">0</span>
+          <span id="navBadgeEksekusi" class="nav-badge">…</span>
         </button>
 
         <button type="button" data-nav-view="cases" data-nav-stage="ALL" class="nav-item">
@@ -143,7 +143,7 @@
             <i data-lucide="table-2" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Semua Perkara</span>
           </span>
-          <span id="navBadgeAll" class="nav-badge">0</span>
+          <span id="navBadgeAll" class="nav-badge">…</span>
         </button>
 
         <button type="button" data-nav-view="qc" class="nav-item">
@@ -151,7 +151,7 @@
             <i data-lucide="shield-alert" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Audit &amp; QC</span>
           </span>
-          <span id="navBadgeQc" class="nav-badge">0</span>
+          <span id="navBadgeQc" class="nav-badge">…</span>
         </button>
 
         <button type="button" data-nav-view="audit" class="nav-item">
@@ -342,6 +342,12 @@
     <!-- CONTENT CONTAINER -->
     <main class="flex-1 px-4 sm:px-6 py-5 max-w-[1520px] w-full mx-auto space-y-5">
 
+      <!-- B-09: keadaan memuat/gagal, bukan angka 0 perkara -->
+      <div id="dataLoadBanner" class="no-print crm-card px-4 py-3 flex items-center justify-between gap-3 text-xs font-semibold text-slate-600" role="status" aria-live="polite">
+        <span id="dataLoadBannerText">Memuat data…</span>
+        <button id="btnRetryLoadData" type="button" class="hidden shrink-0 px-3 py-1.5 rounded-lg bg-[#0FA4A4] hover:bg-[#0D8A91] text-white font-bold cursor-pointer">Coba Lagi</button>
+      </div>
+
       <!-- =============================================================== -->
       <!-- VIEW 1: DASHBOARD UTAMA (LAYOUT PERSIS REFERENSI)               -->
       <!-- =============================================================== -->
@@ -380,10 +386,11 @@
               <span>Reset Preview</span>
             </button>
 
-            <div class="inline-flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs">
+            <div class="inline-flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara, jadi nomor perkara lama bisa tampil bila tahapannya terdaftar/putus pada tahun itu.">
               <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-500"></i>
-              <select id="yearFilter" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1">
-                <option value="ALL">Semua Data</option>
+              <label for="yearFilter" class="font-medium text-slate-500 whitespace-nowrap">Tahun daftar/putus tahapan:</label>
+              <select id="yearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1">
+                <option value="ALL">Semua tahun</option>
               </select>
             </div>
 
@@ -406,9 +413,9 @@
               <i data-lucide="briefcase" class="w-5 h-5"></i>
             </div>
             <div class="min-w-0">
-              <p class="text-xs font-medium text-slate-500">Total Perkara</p>
-              <p id="kpiTotal" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0</p>
-              <p id="kpiTotalSub" class="text-[11px] font-semibold text-emerald-600 mt-0.5 truncate">4 tahapan aktif</p>
+              <p class="text-xs font-medium text-slate-500">Baris Tahapan</p>
+              <p id="kpiTotal" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">…</p>
+              <p id="kpiTotalSub" class="text-[11px] font-semibold text-emerald-600 mt-0.5 truncate">Memuat data…</p>
             </div>
           </button>
 
@@ -419,8 +426,8 @@
             </div>
             <div class="min-w-0">
               <p class="text-xs font-medium text-slate-500">Dalam Proses</p>
-              <p id="kpiProses" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0</p>
-              <p id="kpiProsesSub" class="text-[11px] font-semibold text-amber-600 mt-0.5 truncate">0,0% berjalan</p>
+              <p id="kpiProses" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">…</p>
+              <p id="kpiProsesSub" class="text-[11px] font-semibold text-amber-600 mt-0.5 truncate">Memuat data…</p>
             </div>
           </button>
 
@@ -431,8 +438,8 @@
             </div>
             <div class="min-w-0">
               <p class="text-xs font-medium text-slate-500">Putus / Selesai</p>
-              <p id="kpiSelesai" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0</p>
-              <p id="kpiSelesaiSub" class="text-[11px] font-semibold text-emerald-600 mt-0.5 truncate">Rata-rata 0 hari</p>
+              <p id="kpiSelesai" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">…</p>
+              <p id="kpiSelesaiSub" class="text-[11px] font-semibold text-emerald-600 mt-0.5 truncate">Memuat data…</p>
             </div>
           </button>
 
@@ -444,8 +451,8 @@
               </div>
               <div class="min-w-0">
                 <p class="text-xs font-medium text-slate-500">Penyelesaian</p>
-                <p id="kpiRatePct" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">0%</p>
-                <p id="kpiRateSub" class="text-[11px] font-medium text-slate-500 mt-0.5 truncate tabular-nums">0 / 0 Perkara</p>
+                <p id="kpiRatePct" class="text-2xl sm:text-[26px] font-extrabold text-[#10203A] leading-tight mt-0.5 tabular-nums">…</p>
+                <p id="kpiRateSub" class="text-[11px] font-medium text-slate-500 mt-0.5 truncate tabular-nums">Memuat data…</p>
               </div>
             </div>
             <!-- SVG Ring Gauge -->
@@ -490,16 +497,20 @@
             <div class="grid grid-cols-12 items-center gap-2 my-1">
               <div class="col-span-5 space-y-2.5">
                 <div>
-                  <p class="text-[11px] text-slate-500">Total Masuk</p>
-                  <p id="progTotal" class="text-base font-extrabold text-[#10203A] tabular-nums">0 Perkara</p>
+                  <p class="text-[11px] text-slate-500">Total baris tahapan (cakupan filter)</p>
+                  <p id="progTotal" class="text-base font-extrabold text-[#10203A] tabular-nums">Memuat data…</p>
+                </div>
+                <div>
+                  <p id="progMasukTrendLabel" class="text-[11px] text-slate-500">Masuk (daftar) tahun tren</p>
+                  <p id="progMasukTrend" class="text-sm font-bold text-[#10203A] tabular-nums">…</p>
                 </div>
                 <div>
                   <p class="text-[11px] text-slate-500">Putus / Selesai</p>
-                  <p id="progSelesai" class="text-sm font-bold text-[#0FA4A4] tabular-nums">0 Perkara</p>
+                  <p id="progSelesai" class="text-sm font-bold text-[#0FA4A4] tabular-nums">…</p>
                 </div>
                 <div>
                   <p class="text-[11px] text-slate-500">Dalam Proses</p>
-                  <p id="progProses" class="text-sm font-bold text-[#F05A4A] tabular-nums">0 Perkara</p>
+                  <p id="progProses" class="text-sm font-bold text-[#F05A4A] tabular-nums">…</p>
                 </div>
               </div>
 
@@ -510,7 +521,7 @@
                     <path id="semiGaugeArc" d="M 20 98 A 80 80 0 0 1 180 98" fill="none" stroke="#0FA4A4" stroke-width="15" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" class="transition-all duration-700" />
                   </svg>
                   <div class="absolute inset-x-0 bottom-2 text-center">
-                    <p id="semiGaugeText" class="text-2xl font-extrabold text-[#10203A] leading-none tabular-nums">0%</p>
+                    <p id="semiGaugeText" class="text-2xl font-extrabold text-[#10203A] leading-none tabular-nums">…</p>
                     <p class="text-[10.5px] text-slate-500 mt-1">tingkat penyelesaian</p>
                   </div>
                 </div>
@@ -546,19 +557,22 @@
               <div class="col-span-6 relative h-40 flex items-center justify-center">
                 <canvas id="chartDoughnut"></canvas>
                 <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span id="doughnutCenterVal" class="text-xl font-extrabold text-[#10203A] leading-none tabular-nums">0</span>
-                  <span id="doughnutCenterLbl" class="text-[10px] font-medium text-slate-400 mt-1">Total Perkara</span>
+                  <span id="doughnutCenterVal" class="text-xl font-extrabold text-[#10203A] leading-none tabular-nums">…</span>
+                  <span id="doughnutCenterLbl" class="text-[10px] font-medium text-slate-400 mt-1">Baris Tahapan</span>
                 </div>
               </div>
               <div id="doughnutCustomLegend" class="col-span-6 space-y-2 text-xs"></div>
             </div>
 
-            <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-              <div>
-                <p class="text-[11px] text-slate-500">Rasio Banding → Kasasi</p>
-                <p id="ratioB2kVal" class="text-lg font-extrabold text-[#0FA4A4] tabular-nums">0,0%</p>
+            <div class="mt-4 pt-3 border-t border-slate-100">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <p class="text-[11px] text-slate-500">Rasio Banding → Kasasi (nomor unik ÷ baris Banding)</p>
+                  <p id="ratioB2kVal" class="text-lg font-extrabold text-[#0FA4A4] tabular-nums">…</p>
+                </div>
+                <span id="ratioB2kSub" class="text-[11px] font-semibold text-slate-600 bg-[#F4F7FA] px-2.5 py-1 rounded-lg border border-[#E6ECF2]">Memuat data…</span>
               </div>
-              <span id="ratioB2kSub" class="text-[11px] font-semibold text-slate-600 bg-[#F4F7FA] px-2.5 py-1 rounded-lg border border-[#E6ECF2]">0 dari 0</span>
+              <p id="ratioB2kRecon" class="text-[11px] text-slate-500 leading-relaxed mt-2">Memuat data…</p>
             </div>
           </div>
 
@@ -585,7 +599,7 @@
             <div class="flex items-center justify-between gap-2 mb-3">
               <div class="flex items-center gap-2">
                 <h2 class="text-[15px] font-bold text-[#10203A]">Tindak Lanjut &amp; QC</h2>
-                <span id="remindersBadge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-50 text-[#F05A4A] border border-rose-200">0</span>
+                <span id="remindersBadge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-50 text-[#F05A4A] border border-rose-200">…</span>
               </div>
               <button type="button" data-jump-view="qc" class="no-print text-xs font-semibold text-[#0FA4A4] hover:text-[#0B6F78] cursor-pointer">
                 Lihat Semua
@@ -624,11 +638,11 @@
               <div class="col-span-5 space-y-2.5">
                 <div>
                   <p class="text-[11px] text-slate-500">Rata-rata Putus</p>
-                  <p id="trendAvgPutus" class="text-lg font-extrabold text-[#10203A] tabular-nums">0 hr</p>
+                  <p id="trendAvgPutus" class="text-lg font-extrabold text-[#10203A] tabular-nums">…</p>
                 </div>
                 <div>
                   <p class="text-[11px] text-slate-500">Kirim Berkas</p>
-                  <p id="trendAvgKirim" class="text-sm font-bold text-[#0FA4A4] tabular-nums">0 hr</p>
+                  <p id="trendAvgKirim" class="text-sm font-bold text-[#0FA4A4] tabular-nums">…</p>
                 </div>
                 <div>
                   <p class="text-[11px] text-slate-500">Bulan Puncak</p>
@@ -659,7 +673,7 @@
             </button>
             <button id="btnExportCsv" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">
               <i data-lucide="download" class="w-4 h-4"></i>
-              <span>Export CSV (<span id="exportCount">0</span>)</span>
+              <span>Export CSV (<span id="exportCount">…</span>)</span>
             </button>
           </div>
         </div>
@@ -669,23 +683,29 @@
           <div class="p-4 sm:p-5 border-b border-[#E6ECF2] flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
             <div class="flex items-center gap-1.5 flex-wrap" id="stageTabs">
               <button type="button" data-stage="ALL" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#0B1F3A] text-white">
-                Semua (<span id="tabCountALL">0</span>)
+                Semua (<span id="tabCountALL">…</span>)
               </button>
               <button type="button" data-stage="Banding" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
-                Banding (<span id="tabCountBanding">0</span>)
+                Banding (<span id="tabCountBanding">…</span>)
               </button>
               <button type="button" data-stage="Kasasi" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
-                Kasasi (<span id="tabCountKasasi">0</span>)
+                Kasasi (<span id="tabCountKasasi">…</span>)
               </button>
               <button type="button" data-stage="PK" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
-                PK (<span id="tabCountPK">0</span>)
+                PK (<span id="tabCountPK">…</span>)
               </button>
               <button type="button" data-stage="Eksekusi" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#F4F7FA] text-slate-600 hover:bg-slate-200">
-                Eksekusi (<span id="tabCountEksekusi">0</span>)
+                Eksekusi (<span id="tabCountEksekusi">…</span>)
               </button>
             </div>
 
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 whitespace-nowrap" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara. Sama persis dengan filter tahun di dashboard.">
+                Tahun daftar/putus tahapan:
+                <select id="casesYearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
+                  <option value="ALL">Semua tahun</option>
+                </select>
+              </label>
               <select id="statusFilter" class="px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
                 <option value="ALL">Semua Status</option>
                 <option value="Putus / Selesai">Putus / Selesai</option>
@@ -710,14 +730,14 @@
               <thead>
                 <tr class="bg-[#F8FAFC] border-b border-[#E6ECF2] text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th class="py-3 px-3 w-10 text-center whitespace-nowrap">No</th>
-                  <th class="py-3 px-2.5 whitespace-nowrap">Tahapan</th>
-                  <th class="py-3 px-2.5">Nomor Perkara</th>
-                  <th class="py-3 px-2.5">Pemohon / Jenis</th>
-                  <th class="py-3 px-2.5 whitespace-nowrap">Tgl Daftar</th>
-                  <th class="py-3 px-2.5">No. Upaya Hukum / Info</th>
-                  <th class="py-3 px-2.5 whitespace-nowrap">Tgl Putus / Penetapan</th>
-                  <th class="py-3 px-2.5 text-center whitespace-nowrap">Durasi</th>
-                  <th class="py-3 px-3 min-w-[165px]">Status / Tahap</th>
+                  <th class="py-3 px-2.5 whitespace-nowrap" data-sort-th="stage"><button type="button" class="sort-btn" data-sort-key="stage" title="Klik untuk mengurutkan">Tahapan <span data-sort-ind="stage" aria-hidden="true"></span></button></th>
+                  <th class="py-3 px-2.5" data-sort-th="noPerkara"><button type="button" class="sort-btn" data-sort-key="noPerkara" title="Klik untuk mengurutkan">Nomor Perkara <span data-sort-ind="noPerkara" aria-hidden="true"></span></button></th>
+                  <th class="py-3 px-2.5" data-sort-th="pemohon"><button type="button" class="sort-btn" data-sort-key="pemohon" title="Klik untuk mengurutkan">Pemohon / Jenis <span data-sort-ind="pemohon" aria-hidden="true"></span></button></th>
+                  <th class="py-3 px-2.5 whitespace-nowrap" data-sort-th="daftar"><button type="button" class="sort-btn" data-sort-key="daftar" title="Klik untuk mengurutkan">Tgl Daftar <span data-sort-ind="daftar" aria-hidden="true"></span></button></th>
+                  <th class="py-3 px-2.5" data-sort-th="noUpaya"><button type="button" class="sort-btn" data-sort-key="noUpaya" title="Klik untuk mengurutkan">No. Upaya Hukum / Info <span data-sort-ind="noUpaya" aria-hidden="true"></span></button></th>
+                  <th class="py-3 px-2.5 whitespace-nowrap" data-sort-th="putus"><button type="button" class="sort-btn" data-sort-key="putus" title="Klik untuk mengurutkan">Tgl Putus / Penetapan <span data-sort-ind="putus" aria-hidden="true"></span></button></th>
+                  <th class="py-3 px-2.5 text-center whitespace-nowrap" data-sort-th="durasi"><button type="button" class="sort-btn" data-sort-key="durasi" title="Klik untuk mengurutkan berdasarkan durasi">Durasi <span data-sort-ind="durasi" aria-hidden="true"></span></button></th>
+                  <th class="py-3 px-3 min-w-[165px]" data-sort-th="status"><button type="button" class="sort-btn" data-sort-key="status" title="Klik untuk mengurutkan">Status / Tahap <span data-sort-ind="status" aria-hidden="true"></span></button></th>
                   <th id="thAdminActions" class="hidden py-3 px-2.5 text-center whitespace-nowrap no-print">Aksi</th>
                 </tr>
               </thead>
@@ -734,7 +754,7 @@
           </div>
 
           <div class="px-5 py-3 bg-[#F8FAFC] border-t border-[#E6ECF2] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
-            <span id="tableSummaryText">Menampilkan 0 dari 0 perkara</span>
+            <span id="tableSummaryText">Memuat data…</span>
             <span id="tableLatencyText" class="text-[11px] text-slate-400">Durasi dihitung otomatis dari tanggal daftar hingga tanggal putus/penetapan</span>
           </div>
         </section>
@@ -749,16 +769,31 @@
             <h1 class="text-xl font-extrabold text-[#10203A]">Audit Data (QC) &amp; Keterkaitan Perkara</h1>
             <p class="text-xs text-slate-500 mt-0.5">Deteksi otomatis anomali kertas kerja, perkara putus menunggu berkas kembali, dan relasi lintas tahapan.</p>
           </div>
-          <span id="qcViewSummary" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-[#F05A4A] border border-rose-200 self-start">0 Temuan</span>
+          <span id="qcViewSummary" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-[#F05A4A] border border-rose-200 self-start">Memuat data…</span>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="crm-card p-5 text-xs text-slate-600 leading-relaxed space-y-2">
+          <h2 class="text-sm font-bold text-[#10203A]">Definisi Audit QC &amp; kelengkapan</h2>
+          <p><strong class="text-[#10203A]">Anomali QC</strong> hanya memeriksa aturan berikut pada cakupan filter tahun daftar/putus yang aktif: (1) Nomor Perkara kosong — satu-satunya field wajib menurut form; (2) nomor urut ganda dalam tahapan yang sama; (3) nomor perkara ganda dalam tahapan yang sama (nomor sama lintas tahapan sah); (4) tanggal terima memori/kontra memori, kirim berkas, atau putusan lebih awal dari tanggal daftar (Banding/Kasasi/PK); (5) sudah putus tetapi Nomor Upaya Hukum kosong (Banding/Kasasi/PK). &ldquo;0 temuan QC&rdquo; berarti aturan itu tidak menemukan pelanggaran — <strong class="text-[#10203A]">bukan</strong> jaminan seluruh data/checklist lengkap.</p>
+          <p><strong class="text-[#10203A]">Kelengkapan checklist tidak ditampilkan sebagai persen</strong> di aplikasi ini; persen pada dashboard adalah tingkat penyelesaian baris tahapan. Checklist kosong tidak otomatis anomali: tahapnya bisa belum waktunya, memori/kontra bisa memang tidak diajukan, dan langkah kondisional (sumpah novum, teguran, media massa, surat Presiden/DPR) memang boleh tidak ada. QC juga tidak memeriksa format tanggal rusak, urutan tanggal selain aturan (4), konsistensi status terhadap tanggal putus, dan kebenaran isi terhadap berkas fisik.</p>
+          <p><strong class="text-[#10203A]">Perlu dilengkapi / perlu verifikasi</strong> adalah kategori terpisah dari anomali: identitas baris kosong, checklist kosong padahal tonggak sesudahnya sudah terisi, dan nama Pemohon berbeda antar-tahapan untuk nomor yang sama. Isinya patut diperiksa pengelola data, tetapi belum tentu salah, dan tidak dihitung sebagai temuan QC.</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div class="crm-card p-5 border-t-4 border-t-[#F05A4A]">
             <div class="flex items-center gap-2.5 mb-3">
               <div class="w-9 h-9 rounded-xl bg-rose-50 text-[#F05A4A] flex items-center justify-center"><i data-lucide="alert-triangle" class="w-4 h-4"></i></div>
               <h2 class="text-sm font-bold text-[#10203A]">Temuan Audit QC</h2>
             </div>
             <ul id="qcViewFindingsList" class="space-y-2.5 text-xs text-slate-600"></ul>
+          </div>
+
+          <div class="crm-card p-5 border-t-4 border-t-amber-500">
+            <div class="flex items-center gap-2.5 mb-3">
+              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="clipboard-list" class="w-4 h-4"></i></div>
+              <h2 class="text-sm font-bold text-[#10203A]">Perlu Dilengkapi / Perlu Verifikasi</h2>
+            </div>
+            <ul id="qcViewCompletionList" class="space-y-2.5 text-xs text-slate-600"></ul>
           </div>
 
           <div class="crm-card p-5 border-t-4 border-t-amber-500">
@@ -834,7 +869,7 @@
           <i data-lucide="external-link" class="w-3 h-3"></i>
         </a>
       </div>
-      <span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span>
+      <span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span> &bull; Frontend v3.2.2</span>
     </footer>
   </div>
 
@@ -1588,11 +1623,11 @@
   </div>
 
   <!-- Scripts -->
-  <script src="js/config.js?v=3.2.1"></script>
-  <script src="js/seed-fallback.js?v=3.2.1"></script>
-  <script src="js/api.js?v=3.2.1"></script>
-  <script src="js/excel-parser.js?v=3.2.1"></script>
-  <script src="js/analytics.js?v=3.2.1"></script>
-  <script src="js/app.js?v=3.2.1"></script>
+  <script src="js/config.js?v=3.2.2"></script>
+  <script src="js/seed-fallback.js?v=3.2.2"></script>
+  <script src="js/api.js?v=3.2.2"></script>
+  <script src="js/excel-parser.js?v=3.2.2"></script>
+  <script src="js/analytics.js?v=3.2.2"></script>
+  <script src="js/app.js?v=3.2.2"></script>
 </body>
 </html>

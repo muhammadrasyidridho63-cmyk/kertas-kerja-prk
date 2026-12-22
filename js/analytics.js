@@ -45,11 +45,139 @@
     return String(d.getDate()).padStart(2, '0') + ' ' + MONTHS_SHORT[d.getMonth()] + ' ' + d.getFullYear();
   }
 
+  // Normalisasi nomor perkara satu pintu (B-03/B-06/B-07): trim, huruf besar,
+  // spasi berurutan diringkas. Format yang hanya beda spasi/huruf tidak lagi
+  // memutus keterkaitan lintas tahapan.
+  function normalizeNoPerkara(val) {
+    return String(val === null || val === undefined ? '' : val).trim().toUpperCase().replace(/\s+/g, ' ');
+  }
+
+  function hasValue(val) {
+    var s = String(val === null || val === undefined ? '' : val).trim();
+    return s !== '' && s !== '-';
+  }
+
+  // Normalisasi nama pemohon: huruf kecil, tanda baca tepi dibuang, pemohon
+  // majemuk "A / B" dibandingkan sebagai himpunan (urutan tidak penting).
+  function normalizePemohon(val) {
+    return String(val === null || val === undefined ? '' : val)
+      .split('/')
+      .map(function (part) {
+        return part.trim().toLowerCase().replace(/\s+/g, ' ').replace(/^[.,;:\-]+|[.,;:\-]+$/g, '').trim();
+      })
+      .filter(Boolean)
+      .sort()
+      .join(' / ');
+  }
+
+  // B-01/B-03: kategori "perlu dilengkapi / perlu verifikasi" — TERPISAH dari
+  // anomali QC. Isinya hal yang patut dipertanyakan tetapi belum tentu salah
+  // (memori/kontra bisa memang tidak diajukan; pemohon upaya bisa beda pihak).
+  function detectCompletionNotes(cases) {
+    var notes = [];
+
+    // B-03: nomor sama, nama Pemohon berbeda antar-tahapan.
+    // Hanya Banding/Kasasi/PK: pada Eksekusi c.pemohon adalah jenis perkara.
+    var byNomor = {};
+    cases.forEach(function (c) {
+      if (c.stage === 'Eksekusi') return;
+      var k = normalizeNoPerkara(c.noPerkara);
+      if (!k || !hasValue(c.pemohon)) return;
+      if (!byNomor[k]) byNomor[k] = [];
+      byNomor[k].push(c);
+    });
+    Object.keys(byNomor).forEach(function (k) {
+      var rows = byNomor[k];
+      var stages = [];
+      var names = {};
+      rows.forEach(function (c) {
+        if (stages.indexOf(c.stage) === -1) stages.push(c.stage);
+        names[normalizePemohon(c.pemohon)] = true;
+      });
+      if (stages.length > 1 && Object.keys(names).length > 1) {
+        notes.push({
+          type: 'NAME_DIFF',
+          stage: stages.join(' & '),
+          caseId: rows[0].id,
+          noPerkara: rows[0].noPerkara,
+          title: 'Nama Pemohon berbeda antar-tahapan (' + stages.join(' & ') + ')',
+          message: 'Perkara ' + rows[0].noPerkara + ' tercatat dengan nama Pemohon yang berbeda pada tahapan ' +
+            stages.join(', ') + ': ' + rows.map(function (c) { return c.stage + ' = "' + c.pemohon + '"'; }).join('; ') +
+            '. Perlu verifikasi: bisa salah ketik, bisa juga pemohon upaya memang pihak berbeda. Data tidak diubah otomatis.',
+        });
+      }
+    });
+
+    cases.forEach(function (c) {
+      var det = c.detail || {};
+
+      // Identitas baris kosong.
+      var missingId = [];
+      if (!hasValue(c.pemohon)) missingId.push(c.stage === 'Eksekusi' ? 'Jenis Perkara' : 'Pemohon');
+      if (!isValidDateStr(c.daftar)) missingId.push('Tgl Daftar');
+      if (missingId.length > 0) {
+        notes.push({
+          type: 'MISSING_IDENTITY',
+          stage: c.stage,
+          caseId: c.id,
+          noPerkara: c.noPerkara,
+          title: 'Identitas belum lengkap (' + c.stage + ')',
+          message: 'Perkara ' + (c.noPerkara || '(tanpa nomor)') + ' pada ' + c.stage + ' belum terisi: ' + missingId.join(', ') + '.',
+        });
+      }
+
+      // Checklist kosong padahal tonggak sesudahnya sudah terisi.
+      var gaps = [];
+      if (c.stage === 'Eksekusi') {
+        if (hasValue(c.kirim) || hasValue(c.putus)) {
+          if (!hasValue(det.tglPermohonan) && !hasValue(c.daftar)) gaps.push('Tgl Permohonan Eksekusi');
+          if (!hasValue(det.tglPanggilan)) gaps.push('Tgl Panggilan ke Para Pihak');
+        }
+        // Teguran/media massa/surat Presiden-DPR kondisional: tidak ditandai.
+      } else {
+        if (hasValue(c.kirim) || hasValue(c.putus)) {
+          if (!hasValue(det.tglTerimaMemori)) gaps.push('Terima Memori ' + c.stage);
+          if (!hasValue(det.tglTerimaKontraMemori)) gaps.push('Terima Kontra Memori ' + c.stage);
+        }
+        if (hasValue(c.putus) && !hasValue(det.tglKirimBerkas) && !hasValue(c.kirim)) gaps.push('Pengiriman Berkas');
+        // Inzage, sumpah novum (jika ada), pengarsipan: tidak ditandai.
+      }
+      if (gaps.length > 0) {
+        notes.push({
+          type: 'CHECKLIST_GAP',
+          stage: c.stage,
+          caseId: c.id,
+          noPerkara: c.noPerkara,
+          title: 'Checklist kosong sesudah tonggak berikutnya (' + c.stage + ')',
+          message: 'Perkara ' + c.noPerkara + ' (' + c.stage + ') sudah melewati tonggak berikutnya tetapi belum terisi: ' +
+            gaps.join(', ') + '. Verifikasi apakah memang tidak diajukan/tidak ada, atau belum dicatat.',
+        });
+      }
+    });
+
+    return notes;
+  }
+
   function detectQcFindings(cases) {
     var findings = [];
     var stageMap = { Banding: [], Kasasi: [], PK: [], Eksekusi: [] };
     cases.forEach(function (c) {
       if (stageMap[c.stage]) stageMap[c.stage].push(c);
+    });
+
+    // 0. Nomor Perkara kosong: satu-satunya field wajib menurut form aplikasi.
+    cases.forEach(function (c) {
+      if (!hasValue(c.noPerkara)) {
+        findings.push({
+          type: 'MISSING_NO_PERKARA',
+          severity: 'high',
+          stage: c.stage,
+          caseId: c.id,
+          noPerkara: c.noPerkara || '',
+          title: 'Nomor Perkara kosong (' + c.stage + ')',
+          message: 'Baris ' + c.stage + ' No. urut ' + (c.no || '-') + ' tidak memiliki Nomor Perkara, padahal field ini wajib.',
+        });
+      }
     });
 
     STAGES.forEach(function (st) {
@@ -82,7 +210,7 @@
       // 2. Nomor perkara duplikat dalam 1 tahapan yang sama
       var byCaseNo = {};
       items.forEach(function (c) {
-        var k = String(c.noPerkara || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        var k = normalizeNoPerkara(c.noPerkara);
         if (!k) return;
         if (!byCaseNo[k]) byCaseNo[k] = [];
         byCaseNo[k].push(c);
@@ -236,17 +364,19 @@
 
     // Keterkaitan lintas tahapan dinamis
     var stageByNo = {};
+    var displayNoByKey = {};
     cases.forEach(function (c) {
-      var k = String(c.noPerkara || '').trim();
+      var k = normalizeNoPerkara(c.noPerkara);
       if (!k) return;
-      if (!stageByNo[k]) stageByNo[k] = [];
+      if (!stageByNo[k]) { stageByNo[k] = []; displayNoByKey[k] = String(c.noPerkara).trim(); }
       if (stageByNo[k].indexOf(c.stage) === -1) stageByNo[k].push(c.stage);
     });
 
     var bandingToKasasiNums = [];
     var parallelLinks = [];
-    Object.keys(stageByNo).forEach(function (noPerkara) {
-      var stList = stageByNo[noPerkara];
+    Object.keys(stageByNo).forEach(function (key) {
+      var noPerkara = displayNoByKey[key];
+      var stList = stageByNo[key];
       var hasB = stList.indexOf('Banding') !== -1;
       var hasK = stList.indexOf('Kasasi') !== -1;
       var hasP = stList.indexOf('PK') !== -1;
@@ -270,6 +400,30 @@
     });
 
     var qcFindings = detectQcFindings(cases);
+    var completionNotes = detectCompletionNotes(cases);
+
+    // B-07: baris tahapan vs nomor perkara unik pada cakupan yang sama.
+    var uniqueNoSet = {};
+    cases.forEach(function (c) {
+      var k = normalizeNoPerkara(c.noPerkara);
+      if (k) uniqueNoSet[k] = true;
+    });
+    var uniqueCaseCount = Object.keys(uniqueNoSet).length;
+    // B-07: masuk tahun tren hanya dari tanggal daftar tahun itu.
+    var masukTrendYearCount = monthlyTotal.reduce(function (a, b) { return a + b; }, 0);
+
+    // B-06: rekonsiliasi baris Kasasi terhadap Banding dalam cakupan ini.
+    var bandingNoSet = {};
+    cases.forEach(function (c) {
+      if (c.stage === 'Banding') {
+        var bk = normalizeNoPerkara(c.noPerkara);
+        if (bk) bandingNoSet[bk] = true;
+      }
+    });
+    var kasasiRows = cases.filter(function (c) { return c.stage === 'Kasasi'; });
+    var kasasiLinkedRows = kasasiRows.filter(function (c) {
+      return !!bandingNoSet[normalizeNoPerkara(c.noPerkara)];
+    }).length;
 
     // 5 aktivitas/perkara paling mutakhir berdasarkan tanggal terbaru (putus / kirim / daftar)
     var recentActivities = cases.map(function (c) {
@@ -337,6 +491,12 @@
       waitingReturn: waitingReturn,
       waitingKasasi: waitingReturn.filter(function (c) { return c.stage === 'Kasasi'; }),
       qcFindings: qcFindings,
+      completionNotes: completionNotes,
+      uniqueCaseCount: uniqueCaseCount,
+      masukTrendYearCount: masukTrendYearCount,
+      kasasiTotalRows: kasasiRows.length,
+      kasasiLinkedRows: kasasiLinkedRows,
+      kasasiUnlinkedRows: kasasiRows.length - kasasiLinkedRows,
       recentActivities: recentActivities,
       actionItems: actionItems,
     };
@@ -349,6 +509,8 @@
     diffDays: diffDays,
     formatDateID: formatDateID,
     detectQcFindings: detectQcFindings,
+    detectCompletionNotes: detectCompletionNotes,
+    normalizeNoPerkara: normalizeNoPerkara,
     computeMetrics: computeMetrics,
   };
 })();
