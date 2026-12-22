@@ -53,7 +53,7 @@
   <!-- SheetJS (xlsx) dengan fallback dinamis di excel-parser.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=3.2.2" />
+  <link rel="stylesheet" href="css/style.css?v=3.2.3" />
 </head>
 <body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
@@ -386,10 +386,10 @@
               <span>Reset Preview</span>
             </button>
 
-            <div class="inline-flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara, jadi nomor perkara lama bisa tampil bila tahapannya terdaftar/putus pada tahun itu.">
-              <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-500"></i>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara, jadi nomor perkara lama bisa tampil bila tahapannya terdaftar/putus pada tahun itu.">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
               <label for="yearFilter" class="font-medium text-slate-500 whitespace-nowrap">Tahun daftar/putus tahapan:</label>
-              <select id="yearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1">
+              <select id="yearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="bg-transparent font-semibold text-[#10203A] focus:outline-none cursor-pointer pr-1 max-w-full min-w-0">
                 <option value="ALL">Semua tahun</option>
               </select>
             </div>
@@ -680,7 +680,7 @@
 
         <section class="crm-card overflow-hidden">
           <!-- Controls Bar -->
-          <div class="p-4 sm:p-5 border-b border-[#E6ECF2] flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
+          <div class="p-4 sm:p-5 border-b border-[#E6ECF2] flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-3 no-print">
             <div class="flex items-center gap-1.5 flex-wrap" id="stageTabs">
               <button type="button" data-stage="ALL" class="stage-tab px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer bg-[#0B1F3A] text-white">
                 Semua (<span id="tabCountALL">…</span>)
@@ -699,10 +699,10 @@
               </button>
             </div>
 
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 whitespace-nowrap" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara. Sama persis dengan filter tahun di dashboard.">
-                Tahun daftar/putus tahapan:
-                <select id="casesYearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
+            <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 min-w-0">
+              <label class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 w-full sm:w-auto min-w-0 text-[11px] font-medium text-slate-500" title="Menyaring baris tahapan yang tanggal daftar ATAU tanggal putusnya berada pada tahun terpilih. Bukan tahun pada nomor perkara. Sama persis dengan filter tahun di dashboard.">
+                <span class="whitespace-nowrap">Tahun daftar/putus tahapan:</span>
+                <select id="casesYearFilter" aria-label="Filter tahun daftar atau putus tahapan" class="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-xl border border-[#E6ECF2] text-xs font-medium text-slate-700 bg-[#F4F7FA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0FA4A4]/25 focus:border-[#0FA4A4]">
                   <option value="ALL">Semua tahun</option>
                 </select>
               </label>
@@ -869,7 +869,7 @@
           <i data-lucide="external-link" class="w-3 h-3"></i>
         </a>
       </div>
-      <span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span> &bull; Frontend v3.2.2</span>
+      <span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.0</span> &bull; Frontend v3.2.3</span>
     </footer>
   </div>
 
@@ -1623,11 +1623,11 @@
   </div>
 
   <!-- Scripts -->
-  <script src="js/config.js?v=3.2.2"></script>
-  <script src="js/seed-fallback.js?v=3.2.2"></script>
-  <script src="js/api.js?v=3.2.2"></script>
-  <script src="js/excel-parser.js?v=3.2.2"></script>
-  <script src="js/analytics.js?v=3.2.2"></script>
-  <script src="js/app.js?v=3.2.2"></script>
+  <script src="js/config.js?v=3.2.3"></script>
+  <script src="js/seed-fallback.js?v=3.2.3"></script>
+  <script src="js/api.js?v=3.2.3"></script>
+  <script src="js/excel-parser.js?v=3.2.3"></script>
+  <script src="js/analytics.js?v=3.2.3"></script>
+  <script src="js/app.js?v=3.2.3"></script>
 </body>
 </html>
