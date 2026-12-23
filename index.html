@@ -142,6 +142,7 @@ h1{font-size:clamp(2.5rem,5.4vw,4.1rem); line-height:1.12; letter-spacing:-.02em
 .float-badge .fb-code{width:38px; height:38px; border-radius:11px; display:grid; place-items:center; color:#fff; font-weight:800; font-size:.82rem; flex:0 0 auto}
 .float-badge strong{display:block; font-size:.82rem; line-height:1.3}
 .float-badge span{font-size:.7rem; color:var(--muted); font-weight:600}
+.illustration-note{margin:12px 0 0; color:var(--muted); font-size:.82rem; font-weight:600}
 .fb-bn{top:0; left:-2%} .fb-bn .fb-code{background:var(--blue)}
 .fb-ks{top:6%; right:-3%; animation-delay:1.2s} .fb-ks .fb-code{background:var(--orange)}
 .fb-pk{bottom:16%; left:-4%; animation-delay:2s} .fb-pk .fb-code{background:#7c3aed}
@@ -181,7 +182,6 @@ h2{font-size:clamp(1.9rem,3.8vw,2.7rem); line-height:1.2; letter-spacing:-.015em
 .about-frame p{margin:0 0 22px; color:#c7d6ee; font-size:.95rem; position:relative; z-index:1; max-width:26em}
 .flow{display:flex; align-items:center; gap:8px; flex-wrap:wrap; position:relative; z-index:1}
 .flow .chip{background:#fff; color:var(--navy); font-weight:800; font-size:.8rem; border-radius:999px; padding:7px 14px}
-.flow .arr{color:var(--orange-2); font-weight:800}
 .about-copy p{color:var(--muted); margin:0 0 16px}
 .check-list{list-style:none; margin:22px 0 30px; padding:0; display:grid; gap:13px}
 .check-list li{display:flex; gap:12px; align-items:flex-start; font-weight:600}
@@ -406,6 +406,7 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
         </p>
         <h1>Pantau Kertas Kerja Perkara Jadi <span class="orange">Lebih Jelas</span></h1>
         <p class="lead">Kertas Kerja Perkara adalah dasbor pemantauan berkas perkara pada tahapan upaya hukum — Banding, Kasasi, Peninjauan Kembali, dan Eksekusi — agar perkembangan setiap berkas mudah diikuti dan kelengkapannya mudah diperiksa.</p>
+        <p class="illustration-note">Tampilan dasbor di samping hanya ilustrasi; grafik dan proporsinya bukan data perkara aktual.</p>
         <div class="hero-actions">
           <a class="btn btn-orange" href="dasbor/">
             Buka Dasbor
@@ -528,12 +529,12 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
           <span class="scales">
             <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 21h14"/><path d="M12 6H5m7 0h7"/><path d="M5 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L5 6Z"/><path d="M19 6l-2.2 5a3.4 3.4 0 0 0 4.4 0L19 6Z"/><circle cx="12" cy="4" r="1" fill="currentColor" stroke="none"/></svg>
           </span>
-          <h3>Satu alur, empat tahapan perkara</h3>
-          <p>Setiap berkas diikuti posisinya dari tahap ke tahap dalam satu dasbor pemantauan.</p>
+          <h3>Empat tahapan pemantauan</h3>
+          <p>Setiap tahapan memiliki daftar pemantauan tersendiri di dalam dasbor.</p>
           <div class="flow">
-            <span class="chip">BN · Banding</span><span class="arr">→</span>
-            <span class="chip">KS · Kasasi</span><span class="arr">→</span>
-            <span class="chip">PK</span><span class="arr">→</span>
+            <span class="chip">BN · Banding</span>
+            <span class="chip">KS · Kasasi</span>
+            <span class="chip">PK · Peninjauan Kembali</span>
             <span class="chip">EK · Eksekusi</span>
           </div>
         </div>
