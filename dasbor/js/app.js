@@ -326,7 +326,10 @@
   function galatImporBolehResetKunci(err) {
     if (err && err.fields && err.fields.amanUlang === true) return true;
     var code = String((err && err.code) || '').toUpperCase();
-    return code === 'VALIDATION' || code === 'DUPLICATE' || code === 'BACKUP_FAILED';
+    return code === 'VALIDATION' || code === 'DUPLICATE' || code === 'BACKUP_FAILED' ||
+      code === 'VARIAN_NOMOR' || code === 'NOMOR_TIDAK_VALID' ||
+      code === 'STATUS_TIDAK_DIKENAL' || code === 'TONGAK_BELUM_LENGKAP' ||
+      code === 'KRONOLOGI_TIDAK_VALID';
   }
 
   var chartMiniMonthly = null;
@@ -2571,9 +2574,24 @@
     if (alasan === null) return;
     if (!alasan.trim()) { showToast('Alasan undo wajib diisi.', 'warning'); return; }
     if (!window.confirm('Yakin undo batch ' + batchId + '? Cadangan file tahun dibuat sebelum undo.')) return;
-    window.API.call('admin.importBatch.undo',
-      { batchId: batchId, konfirmasi: true, alasanUndo: alasan.trim() },
-      { timeoutMs: 90000, sesudah: [['perkara.list', { _fresh: true }]] })
+    function kirimUndo(konfirmasiVarian) {
+      return window.API.call('admin.importBatch.undo',
+        { batchId: batchId, konfirmasi: true, alasanUndo: alasan.trim(),
+          konfirmasiVarian: konfirmasiVarian ? true : undefined },
+        { timeoutMs: 90000, sesudah: [['perkara.list', { _fresh: true }]] });
+    }
+    kirimUndo(false).catch(function (err) {
+      // Server hanya memblokir undo yang memperkenalkan kembali nomor
+      // dan menciptakan pasangan varian TF/PU/KI baru; tawarkan
+      // konfirmasi eksplisit lalu kirim ulang (batch yang sama, undo
+      // tetap idempoten di server).
+      if (err && /varian/i.test(err.message || '') &&
+          window.confirm((err.message || '') +
+            '\n\nLanjutkan undo dengan konfirmasi eksplisit varian tersebut?')) {
+        return kirimUndo(true);
+      }
+      throw err;
+    })
       .then(function (res) {
         showToast((res && res.message) || 'Undo batch selesai.', 'success');
         muatBatchImpor();
@@ -3479,6 +3497,16 @@
         tampilkanKonfirmasiForm(peringatan, nomorSamaDenganLama ? '' : usulan, payload.noPerkara);
         return;
       }
+      // SYS-02 backend v2.5.0: konfirmasi varian yang sudah diberikan
+      // admin di panel peringatan diteruskan sebagai flag eksplisit,
+      // agar server tidak menolak VARIAN_NOMOR untuk varian yang sama.
+      // Backend lama mengabaikan field tambahan ini.
+      if (konfirmasiFormPerkara && konfirmasiFormPerkara.nomor === payload.noPerkara &&
+          konfirmasiFormPerkara.kunciPeringatan.some(function (k) {
+            return k.indexOf('varian:') === 0;
+          })) {
+        payload.konfirmasiVarian = true;
+      }
     }
 
     var btn = document.getElementById('btnSubmitCaseForm');
@@ -3552,6 +3580,17 @@
           errBox.appendChild(btnMuat);
           errBox.classList.remove('hidden');
           showToast('Penyimpanan ditolak karena data sudah berubah. Isian formulir Anda tetap utuh.', 'warning');
+          return;
+        }
+        if (err && String(err.code || '').toUpperCase() === 'VARIAN_NOMOR') {
+          // Varian yang tidak terlihat di data termuat (mis. tahun lain):
+          // tampilkan kandidat dari server dan minta konfirmasi eksplisit,
+          // lalu simpan ulang dengan flag konfirmasiVarian.
+          var kandidat = (err.fields && err.fields.kandidat) || [];
+          tampilkanKonfirmasiForm([{
+            kunci: 'varian:' + (kandidat.length ? kandidat[0].noPerkara : payload.noPerkara),
+            pesan: err.message || 'Nomor ini varian TF/PU/KI dari nomor yang sudah tercatat.',
+          }], '', payload.noPerkara);
           return;
         }
         errBox.textContent = err.message || 'Gagal menyimpan perkara.';
@@ -4069,7 +4108,7 @@
             '(usulan normalisasi nomor, varian TF/PU/KI, nomor ganda, dan/atau tonggak belum lengkap). ' +
             'Nomor dan status file tidak diubah otomatis. '
           : '') +
-        'Backend v2.4.0 menyimpan snapshot server dan menyediakan undo batch aman; pada backend lama snapshot unduhan tetap jadi cadangan manual. Terapkan impor ini sekarang?');
+        'Backend v2.5.0 menyimpan snapshot server, menyediakan undo batch aman, dan memvalidasi nomor/status/tonggak (SYS-02 s.d. SYS-04); pada backend lama snapshot unduhan tetap jadi cadangan manual. Terapkan impor ini sekarang?');
       if (!lanjut) {
         btn.disabled = false;
         perbaruiStatusSnapshotImpor();
@@ -4077,19 +4116,50 @@
       }
       // SYS-08: kirim sumber + ringkasan diff + kunci idempotensi.
       // Backend lama mengabaikan field tambahan ini dengan aman.
+      // SYS-02 backend v2.5.0: flag konfirmasiVarian diteruskan bila
+      // peringatan varian sudah dikonfirmasi pada dialog diff final.
+      // Bila server tetap menjawab VARIAN_NOMOR (varian yang hanya
+      // terlihat server, mis. tahun buku tujuan belum termuat), admin
+      // diminta konfirmasi eksplisit lalu impor dikirim ulang dengan
+      // flag + kunci idempotensi yang sama, jadi tidak dobel terapkan.
       imporDicoba = true;
-      return window.API.call('perkara.importBatch', {
-        mode: mode,
-        cases: kasusImpor,
-        stages: stages,
-        targetYear: targetYear,
-        sumberVerifikasi: 'Kertas kerja Excel',
-        catatanSumber: 'Impor Excel dari dasbor (diff final diperiksa admin).',
-        ringkasanPerubahan: 'Impor ' + mode + ' File Tahun ' + targetYear +
-          ': tambah ' + rDiff.tambah + ', ubah ' + rDiff.ubah + ', hapus ' + rDiff.hapus +
-          ', tetap ' + rDiff.tetap + ', tidak berubah ' + rDiff.tidakBerubah + '.',
-        kunciIdempotensi: kunciIdempotensiImporStabil(mode, targetYear, stages, kasusImpor),
-      }, { fullResponse: true, timeoutMs: 90000, sesudah: [['perkara.list', { _fresh: true }]] });
+      var kunciImporIni = kunciIdempotensiImporStabil(mode, targetYear, stages, kasusImpor);
+      function kirimImpor(konfirmasiVarian) {
+        return window.API.call('perkara.importBatch', {
+          mode: mode,
+          cases: kasusImpor,
+          stages: stages,
+          targetYear: targetYear,
+          sumberVerifikasi: 'Kertas kerja Excel',
+          catatanSumber: 'Impor Excel dari dasbor (diff final diperiksa admin).',
+          ringkasanPerubahan: 'Impor ' + mode + ' File Tahun ' + targetYear +
+            ': tambah ' + rDiff.tambah + ', ubah ' + rDiff.ubah + ', hapus ' + rDiff.hapus +
+            ', tetap ' + rDiff.tetap + ', tidak berubah ' + rDiff.tidakBerubah + '.',
+          kunciIdempotensi: kunciImporIni,
+          konfirmasiVarian: konfirmasiVarian ? true : undefined,
+        }, { fullResponse: true, timeoutMs: 90000, sesudah: [['perkara.list', { _fresh: true }]] });
+      }
+      var adaPeringatanVarian = peringatanImporSistem.some(function (p) {
+        return /varian/i.test(p);
+      });
+      return kirimImpor(adaPeringatanVarian).catch(function (err) {
+        if (!err || String(err.code || '').toUpperCase() !== 'VARIAN_NOMOR' ||
+            adaPeringatanVarian) {
+          throw err;
+        }
+        var kandidat = (err.fields && err.fields.kandidat) || [];
+        var lanjutVarian = window.confirm(
+          (err.message || 'Nomor impor adalah varian TF/PU/KI dari nomor yang sudah tercatat.') +
+          (kandidat.length
+            ? '\nKandidat tercatat: ' + kandidat.map(function (k) {
+                return k.noPerkara + ' (' + k.stage + ')';
+              }).join('; ') + '.'
+            : '') +
+          '\n\nBelum ada data yang ditulis. Lanjutkan impor dengan konfirmasi ' +
+          'eksplisit bahwa ini memang perkara berbeda?');
+        if (!lanjutVarian) throw err;
+        return kirimImpor(true);
+      });
     }).then(function (res) {
       if (!res) return;
       // Sukses terkonfirmasi server (termasuk duplikat idempoten):
