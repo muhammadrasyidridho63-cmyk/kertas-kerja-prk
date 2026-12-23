@@ -236,6 +236,98 @@
   var logAuditTerakhir = null; // SYS-08: log audit yang sudah dimuat (filter riwayat per perkara di klien)
   var diffImporTerakhir = null; // SYS-08: diff impor yang sedang ditampilkan, belum ditulis
   var snapshotImporTerakhir = null; // SYS-08: tanda tangan diff snapshot yang sudah diunduh
+  // SYS-08 P2-4: kunci idempotensi impor STABIL per konteks impor
+  // (mode + tahun tujuan + tahapan + isi file). Kunci disimpan di
+  // sessionStorage agar retry sesudah timeout DAN sesudah reload halaman
+  // (file yang sama dipilih lagi) memakai kunci yang sama, sehingga
+  // server mengenali impor yang mungkin sudah diterapkan dan tidak
+  // menerapkannya dua kali. Konteks dihitung dari JSON stabil (urutan
+  // kunci objek tidak berpengaruh). Kunci hanya diganti bila konteks
+  // berubah secara sah, dan hanya direset sesudah sukses terkonfirmasi
+  // atau galat definitif server sebelum mutasi (lihat
+  // galatImporBolehResetKunci). Timeout/gangguan jaringan TIDAK mereset.
+  // Menutup modal tidak meresetnya. sessionStorage (bukan localStorage)
+  // agar kunci tidak hidup lebih lama dari sesi tab.
+  var KUNCI_IDEMPOTENSI_STORAGE = 'kertasKerja.kunciIdempotensiImpor.v1';
+  var kunciIdempotensiImpor = null;
+  function stringifyStabilImpor(v) {
+    if (v === null || v === undefined) return 'null';
+    if (Array.isArray(v)) {
+      return '[' + v.map(function (x) { return stringifyStabilImpor(x); }).join(',') + ']';
+    }
+    if (typeof v === 'object') {
+      var bagian = [];
+      Object.keys(v).sort().forEach(function (k) {
+        if (v[k] === undefined || typeof v[k] === 'function') return;
+        bagian.push(JSON.stringify(k) + ':' + stringifyStabilImpor(v[k]));
+      });
+      return '{' + bagian.join(',') + '}';
+    }
+    return JSON.stringify(v);
+  }
+  function muatKunciIdempotensiImpor() {
+    if (kunciIdempotensiImpor) return kunciIdempotensiImpor;
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+        var mentah = sessionStorage.getItem(KUNCI_IDEMPOTENSI_STORAGE);
+        if (mentah) {
+          var obj = JSON.parse(mentah);
+          if (obj && obj.konteks && obj.kunci) kunciIdempotensiImpor = obj;
+        }
+      }
+    } catch (e) { /* sessionStorage tidak tersedia: pakai memori saja */ }
+    return kunciIdempotensiImpor;
+  }
+  function simpanKunciIdempotensiImpor() {
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+        if (kunciIdempotensiImpor) {
+          sessionStorage.setItem(KUNCI_IDEMPOTENSI_STORAGE,
+            JSON.stringify(kunciIdempotensiImpor));
+        } else {
+          sessionStorage.removeItem(KUNCI_IDEMPOTENSI_STORAGE);
+        }
+      }
+    } catch (e) { /* abaikan: kunci memori tetap dipakai sesi ini */ }
+  }
+  function kunciIdempotensiImporStabil(mode, targetYear, stages, kasusImpor) {
+    var teksKasus = '';
+    try { teksKasus = stringifyStabilImpor(kasusImpor || []); } catch (e) { teksKasus = ''; }
+    var hash = 5381;
+    var hash2 = 2166136261;
+    for (var i = 0; i < teksKasus.length; i++) {
+      var kode = teksKasus.charCodeAt(i);
+      hash = ((hash << 5) + hash + kode) >>> 0;
+      hash2 = ((hash2 ^ kode) * 16777619) >>> 0;
+    }
+    var konteks = [mode, targetYear, (stages || []).slice().sort().join(','),
+      (kasusImpor || []).length, hash.toString(36), hash2.toString(36)].join('|');
+    muatKunciIdempotensiImpor();
+    if (!kunciIdempotensiImpor || kunciIdempotensiImpor.konteks !== konteks) {
+      kunciIdempotensiImpor = {
+        konteks: konteks,
+        kunci: 'impor-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
+      };
+      simpanKunciIdempotensiImpor();
+    }
+    return kunciIdempotensiImpor.kunci;
+  }
+  function resetKunciIdempotensiImpor() {
+    kunciIdempotensiImpor = null;
+    simpanKunciIdempotensiImpor();
+  }
+  // Galat yang BOLEH mereset kunci: server menjawab definitif bahwa
+  // permintaan ini ditolak sebelum mutasi data (validasi/duplikat/
+  // cadangan gagal), atau backend menandai fields.amanUlang untuk batch
+  // GAGAL sebelum commit. Timeout/jaringan (NETWORK_ERROR), SERVER_BUSY,
+  // CONFLICT, FORBIDDEN, dan galat sesi TIDAK mereset: percobaan
+  // sebelumnya mungkin sudah diterapkan server, jadi kunci yang sama
+  // harus dipertahankan agar retry dikenali sebagai duplikat idempoten.
+  function galatImporBolehResetKunci(err) {
+    if (err && err.fields && err.fields.amanUlang === true) return true;
+    var code = String((err && err.code) || '').toUpperCase();
+    return code === 'VALIDATION' || code === 'DUPLICATE' || code === 'BACKUP_FAILED';
+  }
 
   var chartMiniMonthly = null;
   var chartDoughnut = null;
@@ -470,6 +562,27 @@
       }
     }
     return null;
+  }
+  // P2-3: payload hapus membawa versiBaris baris yang dibuka admin,
+  // sama seperti update, agar backend menolak hapus basi (CONFLICT)
+  // bila baris berubah sesudah daftar dimuat. Baris tanpa versi (backend
+  // lama) tetap dikirim tanpa field itu demi kompatibilitas.
+  function buatPayloadHapusPerkara(c, sumberHapus, alasanHapus, ringkasanHapus) {
+    var payload = {
+      id: c.id,
+      stage: c.stage,
+      noPerkara: c.noPerkara,
+      tahunBuku: c.tahunBuku,
+      sumberVerifikasi: sumberHapus,
+      alasanHapus: alasanHapus,
+      ringkasanPerubahan: ringkasanHapus,
+    };
+    var versi = ambilVersiBaris(c);
+    if (versi) {
+      payload.versiBaris = versi.nilai;
+      if (versi.nama !== 'versiBaris') payload[versi.nama] = versi.nilai;
+    }
+    return payload;
   }
   function apakahGalatBentrok(err) {
     var code = String((err && err.code) || '').toUpperCase();
@@ -952,6 +1065,11 @@
       hasilPencocokanTk1 = null;
       recordsTk1Terakhir = null;
       logAuditTerakhir = null; // SYS-08: riwayat admin tidak tertinggal untuk publik
+      auditCursorBerikutnya = null;
+      ['batchImporList', 'batchImporDetail', 'auditViewTbody'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+      });
       try { localStorage.removeItem('ptun_ringkasan_perubahan_lokal'); } catch (e) {}
       if (activeView === 'pencocokan') switchView('dashboard');
     }
@@ -2284,34 +2402,187 @@
   // =========================================================================
   // RENDER VIEW 4: LOG AKTIVITAS (AUDIT_LOG)
   // =========================================================================
-  function renderAuditWorkspace() {
+  // SYS-08 v3.7.1: filter + paginasi cursor Log Aktivitas dan panel
+  // batch impor/undo. Backend lama tetap aman: filter yang tidak dikenal
+  // diabaikan server lama dan panel batch menampilkan pesan fallback.
+  var auditCursorBerikutnya = null;
+  var auditFilterAktif = {};
+  function bacaFilterAudit() {
+    function nilai(id) {
+      var el = document.getElementById(id);
+      return el ? el.value.trim() : '';
+    }
+    var f = { limit: 50 };
+    if (nilai('auditFilterNo')) f.noPerkara = nilai('auditFilterNo');
+    if (nilai('auditFilterTahapan')) f.tahapan = nilai('auditFilterTahapan');
+    if (nilai('auditFilterAksi')) f.aksi = nilai('auditFilterAksi');
+    if (nilai('auditFilterAktor')) f.aktor = nilai('auditFilterAktor');
+    if (nilai('auditFilterDari')) f.tanggalDari = nilai('auditFilterDari');
+    if (nilai('auditFilterSampai')) f.tanggalSampai = nilai('auditFilterSampai');
+    return f;
+  }
+  function barisAuditHtml(l) {
+    var tambahan = '';
+    if (l.sumberVerifikasi) {
+      tambahan += '<br><span class="text-slate-500">Sumber: ' + escapeHtml(l.sumberVerifikasi) +
+        (l.catatanSumber ? ' — ' + escapeHtml(l.catatanSumber) : '') + '</span>';
+    }
+    if (l.batchId) {
+      tambahan += '<br><span class="text-slate-500">Batch: ' + escapeHtml(l.batchId) + '</span>';
+    }
+    return '<tr class="hover:bg-[#F4F7FA]/60">' +
+      '<td class="py-2.5 px-4 whitespace-nowrap text-slate-500 tabular-nums">' + escapeHtml(l.waktu) + '</td>' +
+      '<td class="py-2.5 px-3 font-bold text-[#10203A]">' + escapeHtml(l.username) + '</td>' +
+      '<td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-md bg-[#EDFBFB] text-[#0B6F78] font-bold text-[10.5px]">' + escapeHtml(l.aksi) + '</span></td>' +
+      '<td class="py-2.5 px-3 font-medium text-slate-700">' + escapeHtml(l.tahapan + (l.noPerkara && l.noPerkara !== '-' ? ' • ' + l.noPerkara : '')) + '</td>' +
+      '<td class="py-2.5 px-4 text-slate-600">' + escapeHtml(l.ringkasan) + tambahan + '</td>' +
+    '</tr>';
+  }
+  function renderAuditWorkspace(halamanBerikutnya) {
     var loggedLive = isAdmin() && window.API.isLiveMode();
     document.getElementById('auditViewAuthPrompt').classList.toggle('hidden', loggedLive);
     document.getElementById('auditViewTableWrap').classList.toggle('hidden', !loggedLive);
+    var filterBox = document.getElementById('auditFilterBox');
+    if (filterBox) filterBox.classList.toggle('hidden', !loggedLive);
+    var batchBox = document.getElementById('batchImporBox');
+    if (batchBox) batchBox.classList.toggle('hidden', !loggedLive);
     if (!loggedLive) return;
 
     var tbody = document.getElementById('auditViewTbody');
-    tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Memuat riwayat AUDIT_LOG...</td></tr>';
-    window.API.call('admin.audit.list', { limit: 100 }, { silent: true })
+    var info = document.getElementById('auditFilterInfo');
+    var btnBerikutnya = document.getElementById('btnAuditBerikutnya');
+    if (!halamanBerikutnya) {
+      auditFilterAktif = bacaFilterAudit();
+      auditCursorBerikutnya = null;
+      tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Memuat riwayat AUDIT_LOG...</td></tr>';
+    }
+    var payload = Object.assign({}, auditFilterAktif);
+    if (halamanBerikutnya && auditCursorBerikutnya) payload.cursor = auditCursorBerikutnya;
+    window.API.call('admin.audit.list', payload, { silent: true })
       .then(function (res) {
         var logs = res.logs || [];
-        logAuditTerakhir = logs; // SYS-08: dipakai riwayat per perkara di detail
-        if (logs.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada aktivitas tercatat.</td></tr>';
+        if (!halamanBerikutnya) logAuditTerakhir = logs;
+        var backendBaru = !!res.filter;
+        auditCursorBerikutnya = backendBaru ? (res.nextCursor || null) : null;
+        if (info) {
+          info.textContent = backendBaru
+            ? ('Menampilkan ' + logs.length + ' dari ' + (res.total != null ? res.total : logs.length) +
+               ' log yang cocok dengan filter' + (res.adaBerikutnya ? '; masih ada halaman berikutnya.' : '.'))
+            : 'Backend yang terpasang belum mendukung filter/paginasi audit (perlu v2.4.0); menampilkan log terakhir tanpa filter.';
+        }
+        if (btnBerikutnya) btnBerikutnya.classList.toggle('hidden', !auditCursorBerikutnya);
+        if (!logs.length && !halamanBerikutnya) {
+          tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada aktivitas tercatat untuk filter ini.</td></tr>';
           return;
         }
-        tbody.innerHTML = logs.map(function (l) {
-          return '<tr class="hover:bg-[#F4F7FA]/60">' +
-            '<td class="py-2.5 px-4 whitespace-nowrap text-slate-500 tabular-nums">' + escapeHtml(l.waktu) + '</td>' +
-            '<td class="py-2.5 px-3 font-bold text-[#10203A]">' + escapeHtml(l.username) + '</td>' +
-            '<td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-md bg-[#EDFBFB] text-[#0B6F78] font-bold text-[10.5px]">' + escapeHtml(l.aksi) + '</span></td>' +
-            '<td class="py-2.5 px-3 font-medium text-slate-700">' + escapeHtml(l.tahapan + (l.noPerkara && l.noPerkara !== '-' ? ' • ' + l.noPerkara : '')) + '</td>' +
-            '<td class="py-2.5 px-4 text-slate-600">' + escapeHtml(l.ringkasan) + '</td>' +
-          '</tr>';
-        }).join('');
+        var html = logs.map(barisAuditHtml).join('');
+        if (halamanBerikutnya) tbody.innerHTML += html;
+        else tbody.innerHTML = html;
       })
       .catch(function (err) {
         tbody.innerHTML = '<tr><td colspan="5" class="py-6 text-center text-rose-600">' + escapeHtml(err.message) + '</td></tr>';
+      });
+  }
+
+  function muatBatchImpor() {
+    if (!requireAdmin('melihat batch impor')) return;
+    var list = document.getElementById('batchImporList');
+    var detail = document.getElementById('batchImporDetail');
+    if (!list) return;
+    list.innerHTML = '<p class="text-slate-500">Memuat daftar batch impor…</p>';
+    if (detail) detail.innerHTML = '';
+    window.API.call('admin.importBatch.list', { limit: 20 }, { silent: true })
+      .then(function (res) {
+        var batches = res.batches || [];
+        if (!batches.length) {
+          list.innerHTML = '<p class="text-slate-500">Belum ada batch impor tercatat. Batch pertama akan muncul sesudah impor Excel berikutnya.</p>';
+          return;
+        }
+        list.innerHTML = batches.map(function (b) {
+          return '<div class="flex flex-wrap items-center gap-2 border border-[#E6ECF2] rounded-xl px-3 py-2">' +
+            '<span class="font-bold text-[#10203A]">' + escapeHtml(b.batchId) + '</span>' +
+            '<span>' + escapeHtml(b.waktu) + ' • ' + escapeHtml(b.username) + ' • ' +
+            escapeHtml(b.mode) + ' • Tahun ' + escapeHtml(b.tahunBuku) + ' • ' +
+            escapeHtml((b.tahapan || []).join(', ')) + '</span>' +
+            '<span>tambah ' + b.jumlahTambah + ', ubah ' + b.jumlahUbah +
+            ', hapus ' + b.jumlahHapus + ', tetap ' + b.jumlahTetap + '</span>' +
+            '<span class="px-2 py-0.5 rounded-md bg-slate-100 font-bold">' + escapeHtml(b.status) + '</span>' +
+            '<button type="button" data-batch-pratinjau="' + escapeHtml(b.batchId) +
+            '" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-semibold cursor-pointer">Pratinjau</button>' +
+            (b.dapatDiundo
+              ? '<button type="button" data-batch-undo="' + escapeHtml(b.batchId) +
+                '" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer">Undo Batch</button>'
+              : '<span class="text-slate-400">' + escapeHtml(b.alasanTidakDapatDiundo || '') + '</span>') +
+          '</div>';
+        }).join('');
+        list.querySelectorAll('[data-batch-pratinjau]').forEach(function (btn) {
+          btn.addEventListener('click', function () { pratinjauBatchImpor(btn.getAttribute('data-batch-pratinjau')); });
+        });
+        list.querySelectorAll('[data-batch-undo]').forEach(function (btn) {
+          btn.addEventListener('click', function () { undoBatchImporUi(btn.getAttribute('data-batch-undo')); });
+        });
+      })
+      .catch(function (err) {
+        list.innerHTML = '<p class="text-amber-800">Daftar batch belum tersedia: ' +
+          escapeHtml(err.message) +
+          ' Bila backend masih versi lama, undo batch belum ada; gunakan snapshot pra-impor unduhan dan restore manual.</p>';
+      });
+  }
+
+  function pratinjauBatchImpor(batchId) {
+    var detail = document.getElementById('batchImporDetail');
+    if (!detail) return;
+    detail.innerHTML = '<p class="text-slate-500">Memuat pratinjau batch ' + escapeHtml(batchId) + '…</p>';
+    window.API.call('admin.importBatch.get', { batchId: batchId }, { silent: true })
+      .then(function (res) {
+        var b = res.batch || {};
+        var html = '<p class="font-bold text-[#10203A]">Pratinjau ' + escapeHtml(b.batchId) +
+          ' — ' + escapeHtml(b.mode) + ' Tahun ' + escapeHtml(b.tahunBuku) +
+          ' (' + escapeHtml(b.status) + ')</p>' +
+          '<p>Sumber: ' + escapeHtml(b.sumberVerifikasi || '-') +
+          (b.catatanSumber ? ' — ' + escapeHtml(b.catatanSumber) : '') +
+          '. Terdampak: ' + res.totalTerdampak + ' nomor+tahapan' +
+          (res.daftarTerpotong ? ' (daftar ditampilkan sebagian)' : '') + '.</p>';
+        if (res.peringatan) html += '<p class="text-amber-800">' + escapeHtml(res.peringatan) + '</p>';
+        html += '<ul class="list-disc pl-5 space-y-1">' + (res.daftarTerdampak || []).map(function (d) {
+          return '<li><strong>' + escapeHtml(d.jenis) + '</strong> ' + escapeHtml(d.stage) +
+            ' ' + escapeHtml(d.noPerkara) +
+            (d.sebelum ? ' — sebelum: ' + escapeHtml(d.sebelum.pemohon || '-') + ', ' + escapeHtml(d.sebelum.status || '') : '') +
+            (d.sesudah ? ' — sesudah: ' + escapeHtml(d.sesudah.pemohon || '-') + ', ' + escapeHtml(d.sesudah.status || '') : '') +
+            '</li>';
+        }).join('') + '</ul>';
+        detail.innerHTML = html;
+      })
+      .catch(function (err) {
+        detail.innerHTML = '<p class="text-rose-600">' + escapeHtml(err.message) + '</p>';
+      });
+  }
+
+  function undoBatchImporUi(batchId) {
+    if (!requireAdmin('meng-undo batch impor')) return;
+    if (gerbangTulisPreview && isPreviewOverride) {
+      showToast('Undo batch tidak bisa dari pratinjau lokal. Segarkan data server terlebih dahulu.', 'warning');
+      return;
+    }
+    var alasan = window.prompt(
+      'Undo batch ' + batchId + ' akan memulihkan snapshot server sebelum impor ' +
+      'hanya untuk baris terdampak, dan ditolak bila data itu sudah berubah sesudah impor. ' +
+      'Isi alasan undo (wajib, tercatat di Log Aktivitas):', '');
+    if (alasan === null) return;
+    if (!alasan.trim()) { showToast('Alasan undo wajib diisi.', 'warning'); return; }
+    if (!window.confirm('Yakin undo batch ' + batchId + '? Cadangan file tahun dibuat sebelum undo.')) return;
+    window.API.call('admin.importBatch.undo',
+      { batchId: batchId, konfirmasi: true, alasanUndo: alasan.trim() },
+      { timeoutMs: 90000, sesudah: [['perkara.list', { _fresh: true }]] })
+      .then(function (res) {
+        showToast((res && res.message) || 'Undo batch selesai.', 'success');
+        muatBatchImpor();
+        renderAuditWorkspace(false);
+        loadData({ force: true, resetOverride: true });
+      })
+      .catch(function (err) {
+        showToast(err.message || 'Undo batch gagal.', 'error');
+        muatBatchImpor();
       });
   }
 
@@ -2587,11 +2858,9 @@
   }
 
   // =========================================================================
-  // SYS-08: ringkasan perubahan lokal + riwayat per perkara.
-  // Backend saat ini belum menyimpan field sumber verifikasi secara
-  // permanen (kontrak api.js hanya meneruskan payload) dan
-  // admin.audit.list belum mendukung filter per perkara, jadi riwayat
-  // memakai log yang sudah dimuat + catatan lokal browser ini.
+  // SYS-08: sumber verifikasi disimpan permanen backend v2.4.0 dan
+  // riwayat per perkara memakai filter admin.audit.list. Catatan lokal
+  // browser hanya cadangan untuk backend lama.
   // =========================================================================
   var KUNCI_LOG_LOKAL = 'ptun_ringkasan_perubahan_lokal';
   function bacaLogLokal() {
@@ -2614,50 +2883,66 @@
     if (!wrap || !list) return;
     if (!isAdmin()) { wrap.classList.add('hidden'); return; }
     wrap.classList.remove('hidden');
-    function tampilkan() {
-      var dariServer = window.Sistem
-        ? window.Sistem.riwayatPerkara(logAuditTerakhir || [], c) : [];
+    function htmlLog(l) {
+      return '<p><span class="font-semibold text-[#10203A]">' + escapeHtml(l.waktu) +
+        '</span> • ' + escapeHtml(l.username) + ' • ' + escapeHtml(l.aksi) +
+        (l.tahapanTidakTercatat
+          ? ' • <span class="text-amber-700 font-semibold">tahapan tidak tercatat di log</span>'
+          : '') +
+        '<br><span class="text-slate-600">' + escapeHtml(l.ringkasan) + '</span>' +
+        (l.sumberVerifikasi
+          ? '<br><span class="text-slate-500">Sumber verifikasi: ' + escapeHtml(l.sumberVerifikasi) +
+            (l.catatanSumber ? ' — ' + escapeHtml(l.catatanSumber) : '') + '</span>'
+          : '') +
+        (l.batchId ? '<br><span class="text-slate-500">Batch: ' + escapeHtml(l.batchId) + '</span>' : '') +
+        '</p>';
+    }
+    function tampilkan(logsServer, dariFilterServer) {
       var lokal = bacaLogLokal().filter(function (x) {
         return window.Sistem &&
           window.Sistem.kunciNomor(x.noPerkara) === window.Sistem.kunciNomor(c.noPerkara) &&
           x.stage === c.stage;
       });
       var html = '';
-      if (dariServer.length) {
-        html += dariServer.slice(0, 10).map(function (l) {
-          return '<p><span class="font-semibold text-[#10203A]">' + escapeHtml(l.waktu) +
-            '</span> • ' + escapeHtml(l.username) + ' • ' + escapeHtml(l.aksi) +
-            (l.tahapanTidakTercatat
-              ? ' • <span class="text-amber-700 font-semibold">tahapan tidak tercatat di log</span>'
-              : '') +
-            '<br><span class="text-slate-600">' + escapeHtml(l.ringkasan) + '</span></p>';
-        }).join('');
+      if (logsServer.length) {
+        html += logsServer.slice(0, 20).map(htmlLog).join('');
       }
       if (lokal.length) {
         html += '<p class="font-semibold text-[#10203A] pt-1">Catatan lokal browser ini ' +
-          '(sumber verifikasi, belum tentu tersimpan di server):</p>' +
+          '(cadangan; sumber resmi ada pada Log Aktivitas server):</p>' +
           lokal.slice(0, 10).map(function (x) {
             return '<p><span class="font-semibold text-[#10203A]">' + escapeHtml(x.waktu) +
               '</span><br><span class="text-slate-600">' + escapeHtml(x.ringkasan) + '</span></p>';
           }).join('');
       }
       list.innerHTML = html ||
-        '<p class="text-slate-500">Belum ada riwayat untuk perkara ini pada log yang sudah dimuat ' +
-        '(100 aktivitas terakhir) maupun catatan lokal. Buka Log Aktivitas untuk memuat ulang.</p>';
+        '<p class="text-slate-500">Belum ada riwayat untuk perkara ini' +
+        (dariFilterServer ? ' pada Log Aktivitas server.' : ' pada log yang sudah dimuat maupun catatan lokal.') +
+        '</p>';
     }
-    if (logAuditTerakhir === null && window.API.isLiveMode()) {
+    if (window.API.isLiveMode()) {
       list.innerHTML = '<p class="text-slate-500">Memuat riwayat dari Log Aktivitas…</p>';
-      window.API.call('admin.audit.list', { limit: 100 }, { silent: true })
+      window.API.call('admin.audit.list',
+        { noPerkara: c.noPerkara, tahapan: c.stage, limit: 100 }, { silent: true })
         .then(function (res) {
-          logAuditTerakhir = res.logs || [];
-          if (currentModalCase && currentModalCase.id === c.id) tampilkan();
+          if (!currentModalCase || currentModalCase.id !== c.id) return;
+          if (res.filter) {
+            tampilkan(res.logs || [], true);
+          } else {
+            // Backend lama mengabaikan filter: saring di klien seperti v3.7.0.
+            logAuditTerakhir = res.logs || [];
+            tampilkan(window.Sistem
+              ? window.Sistem.riwayatPerkara(logAuditTerakhir, c) : [], false);
+          }
         })
         .catch(function () {
-          logAuditTerakhir = [];
-          if (currentModalCase && currentModalCase.id === c.id) tampilkan();
+          if (!currentModalCase || currentModalCase.id !== c.id) return;
+          tampilkan(window.Sistem
+            ? window.Sistem.riwayatPerkara(logAuditTerakhir || [], c) : [], false);
         });
     } else {
-      tampilkan();
+      tampilkan(window.Sistem
+        ? window.Sistem.riwayatPerkara(logAuditTerakhir || [], c) : [], false);
     }
   }
   function renderChecklistModal(c) {
@@ -3320,15 +3605,8 @@
       '). Sumber verifikasi: ' + sumberHapus + '. Alasan: ' + alasanHapus;
     var btn = document.getElementById('btnConfirmDelete');
     btn.disabled = true;
-    window.API.deletePerkara({
-      id: perkaraDihapus.id,
-      stage: perkaraDihapus.stage,
-      noPerkara: perkaraDihapus.noPerkara,
-      tahunBuku: perkaraDihapus.tahunBuku,
-      sumberVerifikasi: sumberHapus,
-      alasanHapus: alasanHapus,
-      ringkasanPerubahan: ringkasanHapus,
-    })
+    window.API.deletePerkara(buatPayloadHapusPerkara(
+      perkaraDihapus, sumberHapus, alasanHapus, ringkasanHapus))
       .then(function (res) {
         btn.disabled = false;
         catatLogLokal({
@@ -3754,6 +4032,7 @@
     btn.disabled = true;
     var tandaSnapshot = snapshotImporTerakhir.tandaTangan;
     var kasusImpor = pendingImportResult.cases;
+    var imporDicoba = false; // P2-4: reset kunci hanya bila impor benar dikirim
 
     // P1: muat ulang data live dan hitung ulang diff final terhadap
     // keadaan server segar. Bila diff berubah, snapshot lama tidak
@@ -3790,15 +4069,32 @@
             '(usulan normalisasi nomor, varian TF/PU/KI, nomor ganda, dan/atau tonggak belum lengkap). ' +
             'Nomor dan status file tidak diubah otomatis. '
           : '') +
-        'Backend belum menyediakan undo batch. Terapkan impor ini sekarang?');
+        'Backend v2.4.0 menyimpan snapshot server dan menyediakan undo batch aman; pada backend lama snapshot unduhan tetap jadi cadangan manual. Terapkan impor ini sekarang?');
       if (!lanjut) {
         btn.disabled = false;
         perbaruiStatusSnapshotImpor();
         return null;
       }
-      return window.API.importBatch(mode, kasusImpor, stages, targetYear);
+      // SYS-08: kirim sumber + ringkasan diff + kunci idempotensi.
+      // Backend lama mengabaikan field tambahan ini dengan aman.
+      imporDicoba = true;
+      return window.API.call('perkara.importBatch', {
+        mode: mode,
+        cases: kasusImpor,
+        stages: stages,
+        targetYear: targetYear,
+        sumberVerifikasi: 'Kertas kerja Excel',
+        catatanSumber: 'Impor Excel dari dasbor (diff final diperiksa admin).',
+        ringkasanPerubahan: 'Impor ' + mode + ' File Tahun ' + targetYear +
+          ': tambah ' + rDiff.tambah + ', ubah ' + rDiff.ubah + ', hapus ' + rDiff.hapus +
+          ', tetap ' + rDiff.tetap + ', tidak berubah ' + rDiff.tidakBerubah + '.',
+        kunciIdempotensi: kunciIdempotensiImporStabil(mode, targetYear, stages, kasusImpor),
+      }, { fullResponse: true, timeoutMs: 90000, sesudah: [['perkara.list', { _fresh: true }]] });
     }).then(function (res) {
       if (!res) return;
+      // Sukses terkonfirmasi server (termasuk duplikat idempoten):
+      // sesi impor selesai, kunci berikutnya boleh baru.
+      resetKunciIdempotensiImpor();
       btn.disabled = false;
       closeImportModal();
       var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
@@ -3813,9 +4109,17 @@
       } else {
         loadData({ force: true, resetOverride: true });
       }
-      showToast((res && res.data && res.data.message) || 'Sinkronisasi Excel ke Google Sheets selesai!', 'success');
+      showToast(((res && res.data && res.data.message) || 'Sinkronisasi Excel ke Google Sheets selesai!') +
+        (res && res.data && res.data.batchId ? ' Batch: ' + res.data.batchId + ' (undo dari Log Aktivitas).' : ''), 'success');
     }).catch(function (err) {
       btn.disabled = false;
+      // P2-4: galat definitif sebelum mutasi boleh mereset kunci agar
+      // retry sesudah perbaikan tidak macet; timeout/jaringan dan galat
+      // ambigu lain mempertahankan kunci yang sama (termasuk di
+      // sessionStorage) agar impor tidak diterapkan dua kali.
+      if (imporDicoba && galatImporBolehResetKunci(err)) {
+        resetKunciIdempotensiImpor();
+      }
       perbaruiStatusSnapshotImpor();
       showToast(err.message || 'Gagal menyinkronkan file Excel ke Google Sheets.', 'error');
     });
@@ -4317,7 +4621,7 @@
             '<td class="py-2 px-2.5 font-semibold text-[#10203A]">' + escapeHtml(l.username) + '</td>' +
             '<td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded bg-slate-100 font-semibold">' + escapeHtml(l.aksi) + '</span></td>' +
             '<td class="py-2 px-2.5">' + escapeHtml(l.tahapan + (l.noPerkara && l.noPerkara !== '-' ? ' / ' + l.noPerkara : '')) + '</td>' +
-            '<td class="py-2 px-2.5 text-slate-600">' + escapeHtml(l.ringkasan) + '</td>' +
+            '<td class="py-2 px-2.5 text-slate-600">' + escapeHtml(l.ringkasan) + (l.sumberVerifikasi ? '<br><span class="text-slate-500">Sumber: ' + escapeHtml(l.sumberVerifikasi) + '</span>' : '') + (l.batchId ? '<br><span class="text-slate-500">Batch: ' + escapeHtml(l.batchId) + '</span>' : '') + '</td>' +
           '</tr>';
         }).join('');
       })
@@ -4731,8 +5035,23 @@
     if (btnExportQc) btnExportQc.addEventListener('click', exportCsvQc);
 
     // Audit view buttons
-    document.getElementById('btnAuditViewRefresh').addEventListener('click', renderAuditWorkspace);
+    document.getElementById('btnAuditViewRefresh').addEventListener('click', function () { renderAuditWorkspace(false); });
     document.getElementById('btnAuditViewLogin').addEventListener('click', openLoginModal);
+    var btnAuditFilter = document.getElementById('btnAuditFilterTerapkan');
+    if (btnAuditFilter) btnAuditFilter.addEventListener('click', function () { renderAuditWorkspace(false); });
+    var btnAuditReset = document.getElementById('btnAuditFilterReset');
+    if (btnAuditReset) btnAuditReset.addEventListener('click', function () {
+      ['auditFilterNo', 'auditFilterTahapan', 'auditFilterAksi', 'auditFilterAktor',
+       'auditFilterDari', 'auditFilterSampai'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      renderAuditWorkspace(false);
+    });
+    var btnAuditBerikutnya = document.getElementById('btnAuditBerikutnya');
+    if (btnAuditBerikutnya) btnAuditBerikutnya.addEventListener('click', function () { renderAuditWorkspace(true); });
+    var btnBatchMuat = document.getElementById('btnBatchImporMuat');
+    if (btnBatchMuat) btnBatchMuat.addEventListener('click', muatBatchImpor);
 
     // Upload Excel & Import Modal
     document.getElementById('excelUpload').addEventListener('change', handleExcelFileChange);
