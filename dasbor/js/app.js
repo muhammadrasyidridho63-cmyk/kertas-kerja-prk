@@ -1072,6 +1072,25 @@
     var trendY = activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter);
     var m = hitungMetrik(scoped, trendY);
 
+    // Label cakupan data: statistik utama tahun buku 2025 ke atas.
+    var scopeNote = document.getElementById('scopeNote');
+    if (scopeNote) {
+      var mainYears = {};
+      var legacyRows = 0;
+      var uniqueAll = {};
+      allCases.forEach(function (c) {
+        var y = Number(c.tahunBuku);
+        if (y >= 2025) mainYears[y] = true;
+        else if (y > 0 && y < 2025) legacyRows += 1;
+        if (c.noPerkara) uniqueAll[c.noPerkara] = true;
+      });
+      var years = Object.keys(mainYears).map(Number).sort(function (a, b) { return a - b; });
+      var yearLabel = years.length > 1 ? years[0] + '–' + years[years.length - 1] : (years[0] || '2025');
+      scopeNote.textContent = 'Cakupan data: tahun buku ' + yearLabel + ' • ' + allCases.length +
+        ' baris tahapan • ' + Object.keys(uniqueAll).length + ' nomor unik. Arsip pra-2025 tidak dimasukkan ke statistik utama; tahapan baru perkara lama pada tahun buku ini tetap dicatat.' +
+        (legacyRows > 0 ? ' ' + legacyRows + ' baris tahun buku sebelum 2025 tetap tampil sebagai sisa lama.' : '');
+    }
+
     // 1. 4 Kartu KPI + Ring Gauge
     document.getElementById('kpiTotal').textContent = m.total;
     var kpiTotalSub = document.getElementById('kpiTotalSub');
@@ -3225,7 +3244,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.5.3-dasbor', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.5.4-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });
