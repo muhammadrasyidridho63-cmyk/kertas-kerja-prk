@@ -814,6 +814,24 @@
     });
   }
 
+  // Tautan Buka Dasbor dari landing page memakai ?login=1 agar menu login
+  // langsung muncul satu kali. Parameter dibersihkan dari URL sebelum modal
+  // dibuka, jadi refresh tidak membuka modal berulang. Bila sesi admin
+  // sudah ada, modal tidak dibuka.
+  function bukaLoginDariParameterAwal() {
+    var adaParameterLogin = false;
+    try {
+      var url = new URL(window.location.href);
+      if (url.searchParams.get('login') !== '1') return;
+      adaParameterLogin = true;
+      url.searchParams.delete('login');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } catch (e) {
+      return;
+    }
+    if (adaParameterLogin && !isAdmin()) openLoginModal();
+  }
+
   function updateAuthUI() {
     var logged = isAdmin();
     var user = window.API.getUser();
@@ -3207,7 +3225,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.5.2-dasbor', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.5.3-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });
@@ -3247,6 +3265,7 @@
     updateAuthUI();
     updateConnectionUI();
     validasiSesiAwal();
+    bukaLoginDariParameterAwal();
     loadData({ force: false });
 
     // Delegasi klik global aman (tanpa inline onclick)
