@@ -3221,7 +3221,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.5.0', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.5.0-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });

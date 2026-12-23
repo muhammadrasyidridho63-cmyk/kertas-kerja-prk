@@ -1,9 +1,9 @@
-/* Service worker Kertas Kerja PRK v3.5.0.
+/* Service worker dasbor Kertas Kerja PRK v3.5.0 di subfolder /dasbor/.
    Hanya aset statis milik aplikasi sendiri yang disimpan.
    Respons API backend dan data perkara TIDAK PERNAH di-cache. */
 'use strict';
 
-var VERSI_CACHE = 'kertas-kerja-prk-v3.5.0';
+var VERSI_CACHE = 'kertas-kerja-prk-dasbor-v3.5.0';
 var ASET_STATIS = [
   './',
   './index.html',
@@ -31,7 +31,7 @@ self.addEventListener('activate', function (event) {
     caches.keys()
       .then(function (keys) {
         return Promise.all(keys.map(function (key) {
-          return key === VERSI_CACHE ? null : caches.delete(key);
+          return (key.indexOf('kertas-kerja-prk-') === 0 && key !== VERSI_CACHE) ? caches.delete(key) : null;
         }));
       })
       .then(function () { return self.clients.claim(); })
@@ -48,6 +48,8 @@ self.addEventListener('fetch', function (event) {
   // Backend GAS dan semua asal lain selalu langsung ke jaringan.
   if (url.origin !== self.location.origin) return;
   if (url.hostname === 'script.google.com') return;
+  // Hanya tangani wilayah /dasbor/; root adalah landing page.
+  if (url.pathname.indexOf(new URL(self.registration.scope).pathname) !== 0) return;
 
   // Navigasi: jaringan dulu agar HTML versi baru tidak tertahan cache.
   // Cache hanya cadangan saat luring.
