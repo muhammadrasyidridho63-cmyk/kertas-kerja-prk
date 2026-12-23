@@ -233,6 +233,9 @@
   var hasilPencocokanTk1 = null; // SYS-01: hasil pencocokan TK1 (read-only)
   var recordsTk1Terakhir = null; // SYS-01: record TK1 untuk hitung ulang saat data berubah
   var konfirmasiFormPerkara = null; // SYS-02: pilihan nomor yang sudah dikonfirmasi admin
+  var logAuditTerakhir = null; // SYS-08: log audit yang sudah dimuat (filter riwayat per perkara di klien)
+  var diffImporTerakhir = null; // SYS-08: diff impor yang sedang ditampilkan, belum ditulis
+  var snapshotImporTerakhir = null; // SYS-08: tanda tangan diff snapshot yang sudah diunduh
 
   var chartMiniMonthly = null;
   var chartDoughnut = null;
@@ -303,6 +306,7 @@
   function hitungMetrik(cases, trendYear) {
     if (metricsCache.sumber !== allCases) metricsCache = { sumber: allCases, hasil: {} };
     var kunci = [cases.length, activeYearFilter, activeStatusFilter, trendYear,
+      window.Analytics.getTodayIsoLocal(), // aging tidak basi lewat tengah malam
       cases.length ? cases[0].id : '', cases.length ? cases[cases.length - 1].id : ''].join('|');
     if (!metricsCache.hasil[kunci]) {
       metricsCache.hasil[kunci] = window.Analytics.computeMetrics(cases, trendYear);
@@ -362,6 +366,19 @@
     if (isAdmin()) return true;
     showToast('Masuk sebagai Admin terlebih dahulu untuk ' + aksi + '.', 'warning');
     openLoginModal();
+    return false;
+  }
+
+  // P1: pratinjau lokal Excel hanya-baca. Sinkronisasi/edit/hapus tidak
+  // boleh berjalan dari data pratinjau karena diff/snapshot akan
+  // dihitung dari keadaan yang bukan server (baris server di luar
+  // pratinjau bisa terhapus tanpa tampil Hapus pada mode Ganti Isi).
+  function gerbangTulisPreview(aksi) {
+    var hasil = window.Sistem
+      ? window.Sistem.bolehTulisDariDataTermuat({ isPreviewOverride: isPreviewOverride })
+      : { boleh: !isPreviewOverride, alasan: 'Segarkan data server terlebih dahulu.' };
+    if (hasil.boleh) return true;
+    showToast('Tidak bisa ' + aksi + ' dari pratinjau lokal. ' + hasil.alasan, 'warning');
     return false;
   }
 
@@ -672,6 +689,33 @@
     return base;
   }
 
+  // SYS-06: satu pintu label cakupan agar Dasbor, Semua Perkara, Sisa
+  // Tahun Lalu, Audit & QC, Pencocokan TK1, cetak (label ikut tercetak),
+  // dan ekspor CSV memakai definisi tahun yang sama dan dinamis.
+  function labelCakupanAktif(casesFilter) {
+    if (!window.Sistem || !window.Sistem.labelCakupan) return null;
+    var unik = {};
+    (casesFilter || []).forEach(function (c) {
+      var k = window.Sistem.kunciNomor(c.noPerkara);
+      if (k) unik[k] = true;
+    });
+    return window.Sistem.labelCakupan(allCases, {
+      filterTahun: activeYearFilter,
+      jumlahBarisFilter: (casesFilter || []).length,
+      jumlahNomorUnikFilter: Object.keys(unik).length,
+    });
+  }
+  function isiDefinisiTahun() {
+    if (!window.Sistem || !window.Sistem.definisiTahun) return;
+    var html = window.Sistem.definisiTahun().map(function (d) {
+      return '<p><strong class="text-[#10203A]">' + escapeHtml(d.istilah) + ':</strong> ' +
+        escapeHtml(d.penjelasan) + '</p>';
+    }).join('');
+    document.querySelectorAll('.definisi-tahun-isi').forEach(function (el) {
+      el.innerHTML = html;
+    });
+  }
+
   // =========================================================================
   // NAVIGASI SPA & SIDEBAR DRAWER
   // =========================================================================
@@ -885,7 +929,7 @@
     document.getElementById('btnAddCaseTable').classList.toggle('hidden', !logged);
     document.getElementById('thAdminActions').classList.toggle('hidden', !logged);
     // P0: pengaturan, ekspor, dan impor hanya tampil untuk admin.
-    ['btnNavSettings', 'btnSidebarPromo', 'qaExportCsv', 'btnExportCsv', 'qaImportExcel', 'btnNavPencocokan'].forEach(function (id) {
+    ['btnNavSettings', 'btnSidebarPromo', 'qaExportCsv', 'btnExportCsv', 'qaImportExcel', 'btnNavPencocokan', 'btnExportCsvQc'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.classList.toggle('hidden', !logged);
     });
@@ -907,8 +951,11 @@
     if (!logged) {
       hasilPencocokanTk1 = null;
       recordsTk1Terakhir = null;
+      logAuditTerakhir = null; // SYS-08: riwayat admin tidak tertinggal untuk publik
+      try { localStorage.removeItem('ptun_ringkasan_perubahan_lokal'); } catch (e) {}
       if (activeView === 'pencocokan') switchView('dashboard');
     }
+    if (activeView === 'qc') renderQcWorkspace();
   }
 
   // =========================================================================
@@ -1099,23 +1146,17 @@
     var trendY = activeYearFilter === 'ALL' ? activeTrendYear : Number(activeYearFilter);
     var m = hitungMetrik(scoped, trendY);
 
-    // Label cakupan data: statistik utama tahun buku 2025 ke atas.
+    // SYS-06: label cakupan dinamis dari data/filter (menyempurnakan
+    // v3.5.4): tahun buku utama mengikuti data yang dimuat, arsip
+    // pra-2025 tidak diklaim masuk statistik utama, sisa lama dibedakan.
     var scopeNote = document.getElementById('scopeNote');
     if (scopeNote) {
-      var mainYears = {};
-      var legacyRows = 0;
-      var uniqueAll = {};
-      allCases.forEach(function (c) {
-        var y = Number(c.tahunBuku);
-        if (y >= 2025) mainYears[y] = true;
-        else if (y > 0 && y < 2025) legacyRows += 1;
-        if (c.noPerkara) uniqueAll[c.noPerkara] = true;
-      });
-      var years = Object.keys(mainYears).map(Number).sort(function (a, b) { return a - b; });
-      var yearLabel = years.length > 1 ? years[0] + '–' + years[years.length - 1] : (years[0] || '2025');
-      scopeNote.textContent = 'Cakupan data: tahun buku ' + yearLabel + ' • ' + allCases.length +
-        ' baris tahapan • ' + Object.keys(uniqueAll).length + ' nomor unik. Arsip pra-2025 tidak dimasukkan ke statistik utama; tahapan baru perkara lama pada tahun buku ini tetap dicatat.' +
-        (legacyRows > 0 ? ' ' + legacyRows + ' baris tahun buku sebelum 2025 tetap tampil sebagai sisa lama.' : '');
+      var labelCakupan = labelCakupanAktif(scoped);
+      scopeNote.textContent = labelCakupan
+        ? labelCakupan.teksRingkas + ' ' + labelCakupan.teksFilter
+        : '';
+      scopeNote.title = 'Tahun register berbeda dari tahun buku/file dan beban tahun. ' +
+        'Buka panel definisi tahun di bawah label ini.';
     }
 
     // 1. 4 Kartu KPI + Ring Gauge
@@ -1453,7 +1494,22 @@
   function renderRemindersWidget(m) {
     var list = document.getElementById('remindersList');
     var badge = document.getElementById('remindersBadge');
-    var items = m.actionItems;
+    var items = m.actionItems.slice();
+    // SYS-07: ringkasan aging pemantauan internal di dasbor.
+    if (m.aging && (m.aging.ringkasan.mendesak + m.aging.ringkasan.sangatLama +
+        m.aging.ringkasan.perhatian) > 0) {
+      var rAging = m.aging.ringkasan;
+      var terlama = m.aging.daftar[0];
+      items.unshift({
+        kind: 'AGING',
+        tag: 'AGING',
+        caseId: terlama ? terlama.caseId : '',
+        noPerkara: terlama ? terlama.noPerkara : '',
+        subtitle: rAging.perhatian + ' Perhatian • ' + rAging.mendesak +
+          ' Mendesak • ' + rAging.sangatLama + ' Sangat lama (ambang internal)',
+        detail: '',
+      });
+    }
     badge.textContent = items.length;
 
     if (items.length === 0) {
@@ -1464,7 +1520,7 @@
 
     badge.className = 'px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-50 text-[#F05A4A] border border-rose-200';
     list.innerHTML = items.slice(0, 4).map(function (it) {
-      var isQc = it.kind === 'QC';
+      var isQc = it.kind === 'QC' || it.kind === 'AGING';
       var tagCls = isQc ? 'text-[#F05A4A] bg-rose-50' : 'text-amber-700 bg-amber-50';
       var iconBg = isQc ? '#F05A4A' : '#0FA4A4';
       var iconName = isQc ? 'alert-triangle' : 'inbox';
@@ -1700,6 +1756,13 @@
     var showAdmin = isAdmin();
 
     document.getElementById('exportCount').textContent = filtered.length;
+    var casesScopeNote = document.getElementById('casesScopeNote');
+    if (casesScopeNote) {
+      var labelCases = labelCakupanAktif(yearCases);
+      casesScopeNote.textContent = labelCases
+        ? labelCases.teksRingkas + ' ' + labelCases.teksFilter
+        : '';
+    }
     updateSortIndicators();
     var totalHalaman = Math.max(1, Math.ceil(filtered.length / TABLE_PAGE_SIZE));
     if (tablePage > totalHalaman) tablePage = totalHalaman;
@@ -1792,6 +1855,24 @@
     document.getElementById('carryoverViewSub').textContent =
       'Perkara terdaftar tahun ≤ ' + (coYear - 1) + ' yang belum putus sebelum 1 Jan ' + coYear + ' dan terbawa menjadi beban kerja tahun ' + coYear + '.';
     document.getElementById('btnCoJumpDashboardText').textContent = 'Lihat Beban ' + coYear + ' di Dasbor';
+    var carryoverScopeNote = document.getElementById('carryoverScopeNote');
+    if (carryoverScopeNote) {
+      var labelCo = window.Sistem && window.Sistem.labelCakupan
+        ? window.Sistem.labelCakupan(allCases, {
+            filterTahun: String(coYear),
+            jumlahBarisFilter: sum.all.length,
+            jumlahNomorUnikFilter: Object.keys(sum.all.reduce(function (acc, c) {
+              var k = window.Sistem.kunciNomor(c.noPerkara);
+              if (k) acc[k] = true;
+              return acc;
+            }, {})).length,
+          })
+        : null;
+      carryoverScopeNote.textContent = labelCo
+        ? 'Sisa tahun lalu memakai tanggal daftar tahapan (bukan tahun register, bukan tahun buku/file). ' +
+          labelCo.teksRingkas
+        : '';
+    }
 
     // 3 Kartu KPI Sisa
     document.getElementById('coKpiUnsettledLabel').textContent = 'Belum Putus di Tahun ' + coYear;
@@ -1955,8 +2036,181 @@
   // =========================================================================
   // RENDER VIEW 3: AUDIT & QC WORKSPACE
   // =========================================================================
+  // =========================================================================
+  // SYS-05/07: PANEL QC KELENGKAPAN + AGING (di dalam Audit & QC)
+  // Publik hanya membaca dan membuka detail; edit + ekspor CSV QC khusus
+  // admin. Tidak ada menu/akses tulis baru untuk publik.
+  // =========================================================================
+  function kartuRingkasanQc(label, nilai, sub) {
+    return '<div class="p-3 rounded-xl border border-[#E6ECF2] bg-[#F8FAFC]">' +
+      '<p class="text-[10.5px] font-semibold text-slate-500 leading-snug">' + escapeHtml(label) + '</p>' +
+      '<p class="text-xl font-extrabold text-[#10203A] mt-1 tabular-nums">' + escapeHtml(nilai) + '</p>' +
+      (sub ? '<p class="text-[10.5px] text-slate-500 mt-0.5 leading-snug">' + escapeHtml(sub) + '</p>' : '') +
+      '</div>';
+  }
+  function tombolEditAdmin(caseId, noPerkara) {
+    if (!isAdmin() || !caseId) return '';
+    return '<button type="button" data-edit-id="' + escapeHtml(caseId) +
+      '" class="no-print shrink-0 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#2E7CF6] text-[10.5px] font-bold cursor-pointer" ' +
+      'aria-label="Edit ' + escapeHtml(noPerkara) + '">Edit</button>';
+  }
+  function renderPanelQcSistem(m, casesCakupan) {
+    var ringkasanEl = document.getElementById('qcSysRingkasan');
+    if (!ringkasanEl || !m.qcKelengkapan) return;
+    var r = m.qcKelengkapan.ringkasan;
+    var perTahun = Object.keys(r.pemohonKosongPerTahunBuku).sort().map(function (y) {
+      return y + ': ' + r.pemohonKosongPerTahunBuku[y];
+    }).join(' • ');
+    ringkasanEl.innerHTML = [
+      kartuRingkasanQc('Pemohon kosong', r.pemohonKosong,
+        'Banding ' + r.pemohonKosongPerTahapan.Banding + ' • Kasasi ' +
+        r.pemohonKosongPerTahapan.Kasasi + ' • PK ' + r.pemohonKosongPerTahapan.PK +
+        ' • Eksekusi ' + r.pemohonKosongPerTahapan.Eksekusi +
+        (perTahun ? ' | Tahun buku ' + perTahun : '')),
+      kartuRingkasanQc('Pemohon berbeda antar-tahapan', r.pemohonBerbeda, 'Nomor sama, nama berbeda'),
+      kartuRingkasanQc('Tanpa tahapan sebelumnya', r.tanpaTahapanSebelumnya, 'Pada cakupan filter ini'),
+      kartuRingkasanQc('Duplikat nomor + tahapan', r.duplikatNomorTahapan,
+        r.barisDuplikatNomorTahapan + ' baris terkait'),
+      kartuRingkasanQc('Selesai, tonggak akhir belum', r.selesaiTonggakBelum,
+        'Dari ' + r.selesai + ' baris selesai'),
+      kartuRingkasanQc('Total cakupan', r.totalBaris + ' baris',
+        r.selesai + ' selesai • ' + r.proses + ' proses'),
+    ].join('');
+
+    // Pilihan tahun buku filter mengikuti data cakupan (dinamis).
+    var tahunSelect = document.getElementById('qcFilterTahunBuku');
+    if (tahunSelect) {
+      var terpilih = tahunSelect.value || 'ALL';
+      var tahunAda = {};
+      (casesCakupan || []).forEach(function (c) {
+        var y = window.Sistem.tahunBukuBaris(c);
+        if (y) tahunAda[y] = true;
+      });
+      tahunSelect.innerHTML = '<option value="ALL">Semua tahun buku</option>' +
+        Object.keys(tahunAda).sort().map(function (y) {
+          return '<option value="' + y + '">Tahun buku ' + y + '</option>';
+        }).join('');
+      tahunSelect.value = tahunAda[terpilih] ? terpilih : 'ALL';
+    }
+
+    var filter = {
+      kategori: (document.getElementById('qcFilterKategori') || {}).value || 'ALL',
+      stage: (document.getElementById('qcFilterTahapan') || {}).value || 'ALL',
+      tahunBuku: tahunSelect ? tahunSelect.value : 'ALL',
+      cari: (document.getElementById('qcCariTemuan') || {}).value || '',
+    };
+    var temuan = window.Sistem.saringTemuanQc(m.qcKelengkapan.temuan, filter);
+    document.getElementById('qcSysInfo').textContent =
+      'Menampilkan ' + temuan.length + ' dari ' + r.totalTemuan +
+      ' temuan kelengkapan pada cakupan ini.' +
+      (isAdmin() ? '' : ' Masuk sebagai admin untuk edit dan ekspor CSV QC.');
+    var listEl = document.getElementById('qcSysTemuanList');
+    listEl.innerHTML = temuan.length ? temuan.slice(0, 200).map(function (t) {
+      return '<li class="p-3 rounded-xl bg-amber-50/60 border border-amber-100 flex items-start gap-2">' +
+        '<button type="button" data-open-id="' + escapeHtml(t.caseId) +
+        '" class="flex-1 min-w-0 text-left cursor-pointer group">' +
+        '<p class="font-bold text-[#10203A] group-hover:text-amber-700">' +
+        escapeHtml(t.label + ' — ' + t.noPerkara + ' (' + t.stage +
+          (t.tahunBuku ? ', tahun buku ' + t.tahunBuku : '') + ')') + '</p>' +
+        '<p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">' +
+        escapeHtml(t.pesan) + '</p></button>' +
+        tombolEditAdmin(t.caseId, t.noPerkara) + '</li>';
+    }).join('') + (temuan.length > 200
+      ? '<li class="p-2 text-[11px] text-slate-500">…dan ' + (temuan.length - 200) +
+        ' temuan lain. Persempit filter atau ekspor CSV QC (admin) untuk daftar penuh.</li>'
+      : '')
+      : '<li class="p-3 rounded-xl bg-emerald-50 text-emerald-700 font-medium">Tidak ada temuan kelengkapan pada filter ini.</li>';
+
+    // SYS-07 aging + checklist, urut paling lama.
+    var ambangEl = document.getElementById('qcAmbangAging');
+    if (ambangEl) ambangEl.textContent = window.Sistem.teksAmbangAging();
+    var agingEl = document.getElementById('qcAgingRingkasan');
+    var agingListEl = document.getElementById('qcAgingList');
+    if (m.aging && agingEl && agingListEl) {
+      var ra = m.aging.ringkasan;
+      agingEl.innerHTML = [
+        kartuRingkasanQc('Dalam Proses', ra.totalProses, 'Acuan ' + ra.tanggalAcuan),
+        kartuRingkasanQc('Perhatian', ra.perhatian, 'Melewati ambang awal'),
+        kartuRingkasanQc('Mendesak', ra.mendesak, 'Perlu tindak lanjut'),
+        kartuRingkasanQc('Sangat lama', ra.sangatLama, 'Prioritas pemeriksaan'),
+        kartuRingkasanQc('Checklist melompat', ra.checklistLompat,
+          'Item kosong sebelum tonggak terjauh'),
+        kartuRingkasanQc('Tanpa tanggal', ra.tanpaTanggal,
+          'Tonggak terakhir tidak terbaca'),
+      ].join('');
+      var tampil = m.aging.daftar.filter(function (h) {
+        return h.kategori !== 'Normal' || h.checklistLompat.length;
+      }); // termasuk kategori Tanpa tanggal
+      agingListEl.innerHTML = tampil.length ? tampil.map(function (h) {
+        var warna = h.kategori === 'Sangat lama'
+          ? 'bg-rose-100 text-rose-800 border-rose-200'
+          : h.kategori === 'Mendesak'
+            ? 'bg-amber-100 text-amber-800 border-amber-200'
+            : 'bg-yellow-50 text-yellow-800 border-yellow-200';
+        var sisa = h.checklistSisa.map(function (i) { return i.label; }).join(', ');
+        var lompat = h.checklistLompat.length
+          ? ' Checklist melompat: ' + h.checklistLompat.map(function (i) { return i.label; }).join(', ') + '.'
+          : '';
+        return '<li class="p-3 rounded-xl bg-[#F8FAFC] border border-[#E6ECF2] flex items-start gap-2">' +
+          '<button type="button" data-open-id="' + escapeHtml(h.caseId) +
+          '" class="flex-1 min-w-0 text-left cursor-pointer group">' +
+          '<p class="font-bold text-[#10203A] group-hover:text-[#0FA4A4]">' +
+          escapeHtml(h.noPerkara + ' (' + h.stage + ') — ' + h.tahap) +
+          ' <span class="inline-flex px-1.5 py-0.5 rounded-md border text-[10px] font-bold ' +
+          warna + '">' + escapeHtml(h.kategori) + ' • ' +
+          (h.umurHari === null ? 'tanpa tanggal' : h.umurHari + ' hari') + '</span></p>' +
+          '<p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">' +
+          escapeHtml('Tonggak terakhir: ' +
+            (h.tonggakTerakhir
+              ? h.tonggakTerakhir.label + ' ' + window.Analytics.formatDateID(h.tonggakTerakhir.tanggal)
+              : 'tidak ada tanggal sah') +
+            '. Checklist belum lengkap: ' + (sisa || 'tidak ada') + '.' + lompat) +
+          '</p></button>' + tombolEditAdmin(h.caseId, h.noPerkara) + '</li>';
+      }).join('')
+        : '<li class="p-3 rounded-xl bg-emerald-50 text-emerald-700 font-medium">Tidak ada baris Dalam Proses melewati ambang Perhatian pada cakupan ini.</li>';
+    }
+  }
+
+  // Ekspor CSV QC khusus admin; sel formula dinetralkan di sistem.js.
+  function exportCsvQc() {
+    if (!requireAdmin('mengekspor CSV QC')) return;
+    var casesCakupan = getCasesForYearFilter();
+    var m = hitungMetrik(casesCakupan, activeTrendYear);
+    if (!m.qcKelengkapan) return;
+    var filter = {
+      kategori: (document.getElementById('qcFilterKategori') || {}).value || 'ALL',
+      stage: (document.getElementById('qcFilterTahapan') || {}).value || 'ALL',
+      tahunBuku: (document.getElementById('qcFilterTahunBuku') || {}).value || 'ALL',
+      cari: (document.getElementById('qcCariTemuan') || {}).value || '',
+    };
+    var temuan = window.Sistem.saringTemuanQc(m.qcKelengkapan.temuan, filter);
+    var label = labelCakupanAktif(casesCakupan);
+    var csv = window.Sistem.buatCsvQc(temuan,
+      label ? label.teksRingkas + ' ' + label.teksFilter : '');
+    var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'qc-kelengkapan-kertas-kerja-prk.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    showToast('Berhasil mengekspor ' + temuan.length + ' temuan QC ke CSV.', 'success');
+  }
+
   function renderQcWorkspace() {
-    var m = hitungMetrik(getCasesForYearFilter(), activeTrendYear);
+    var casesCakupanQc = getCasesForYearFilter();
+    var m = hitungMetrik(casesCakupanQc, activeTrendYear);
+    var qcScopeNote = document.getElementById('qcScopeNote');
+    if (qcScopeNote) {
+      var labelQc = labelCakupanAktif(casesCakupanQc);
+      qcScopeNote.textContent = labelQc
+        ? labelQc.teksRingkas + ' ' + labelQc.teksFilter +
+          ' Temuan lintas tahapan dinilai pada cakupan filter ini.'
+        : '';
+    }
+    renderPanelQcSistem(m, casesCakupanQc);
     var sumBadge = document.getElementById('qcViewSummary');
     sumBadge.textContent = m.qcFindings.length + ' Temuan QC • ' + m.completionNotes.length + ' Perlu Dilengkapi/Verifikasi • ' + m.waitingReturn.length + ' Tunggu Berkas';
 
@@ -2041,6 +2295,7 @@
     window.API.call('admin.audit.list', { limit: 100 }, { silent: true })
       .then(function (res) {
         var logs = res.logs || [];
+        logAuditTerakhir = logs; // SYS-08: dipakai riwayat per perkara di detail
         if (logs.length === 0) {
           tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada aktivitas tercatat.</td></tr>';
           return;
@@ -2125,6 +2380,15 @@
     }
     var info = document.getElementById('tk1DasborInfo');
     if (info) info.textContent = allCases.length + ' baris tahapan dasbor yang sedang dimuat';
+    var tk1ScopeNote = document.getElementById('tk1ScopeNote');
+    if (tk1ScopeNote) {
+      var labelTk1 = labelCakupanAktif(allCases);
+      tk1ScopeNote.textContent = labelTk1
+        ? labelTk1.teksRingkas +
+          ' Pada pencocokan ini, arsip pra-2025 adalah register TK1 sebelum 2025 yang sudah ' +
+          'pemberitahuan putusan/pencabutan dan belum ada di dasbor; kelompok itu tidak masuk statistik utama.'
+        : '';
+    }
     var ringkasanEl = document.getElementById('tk1Ringkasan');
     var hasilWrap = document.getElementById('tk1HasilWrap');
     var luarWrap = document.getElementById('tk1DasborLuarWrap');
@@ -2322,6 +2586,114 @@
     return allCases.find(function (c) { return c.id === id; }) || null;
   }
 
+  // =========================================================================
+  // SYS-08: ringkasan perubahan lokal + riwayat per perkara.
+  // Backend saat ini belum menyimpan field sumber verifikasi secara
+  // permanen (kontrak api.js hanya meneruskan payload) dan
+  // admin.audit.list belum mendukung filter per perkara, jadi riwayat
+  // memakai log yang sudah dimuat + catatan lokal browser ini.
+  // =========================================================================
+  var KUNCI_LOG_LOKAL = 'ptun_ringkasan_perubahan_lokal';
+  function bacaLogLokal() {
+    try {
+      var raw = localStorage.getItem(KUNCI_LOG_LOKAL);
+      var daftar = raw ? JSON.parse(raw) : [];
+      return Array.isArray(daftar) ? daftar : [];
+    } catch (e) { return []; }
+  }
+  function catatLogLokal(entri) {
+    try {
+      var daftar = bacaLogLokal();
+      daftar.unshift(entri);
+      localStorage.setItem(KUNCI_LOG_LOKAL, JSON.stringify(daftar.slice(0, 50)));
+    } catch (e) { /* penyimpanan lokal penuh/diblokir: abaikan */ }
+  }
+  function renderRiwayatModal(c) {
+    var wrap = document.getElementById('modalRiwayatWrap');
+    var list = document.getElementById('modalRiwayatList');
+    if (!wrap || !list) return;
+    if (!isAdmin()) { wrap.classList.add('hidden'); return; }
+    wrap.classList.remove('hidden');
+    function tampilkan() {
+      var dariServer = window.Sistem
+        ? window.Sistem.riwayatPerkara(logAuditTerakhir || [], c) : [];
+      var lokal = bacaLogLokal().filter(function (x) {
+        return window.Sistem &&
+          window.Sistem.kunciNomor(x.noPerkara) === window.Sistem.kunciNomor(c.noPerkara) &&
+          x.stage === c.stage;
+      });
+      var html = '';
+      if (dariServer.length) {
+        html += dariServer.slice(0, 10).map(function (l) {
+          return '<p><span class="font-semibold text-[#10203A]">' + escapeHtml(l.waktu) +
+            '</span> • ' + escapeHtml(l.username) + ' • ' + escapeHtml(l.aksi) +
+            (l.tahapanTidakTercatat
+              ? ' • <span class="text-amber-700 font-semibold">tahapan tidak tercatat di log</span>'
+              : '') +
+            '<br><span class="text-slate-600">' + escapeHtml(l.ringkasan) + '</span></p>';
+        }).join('');
+      }
+      if (lokal.length) {
+        html += '<p class="font-semibold text-[#10203A] pt-1">Catatan lokal browser ini ' +
+          '(sumber verifikasi, belum tentu tersimpan di server):</p>' +
+          lokal.slice(0, 10).map(function (x) {
+            return '<p><span class="font-semibold text-[#10203A]">' + escapeHtml(x.waktu) +
+              '</span><br><span class="text-slate-600">' + escapeHtml(x.ringkasan) + '</span></p>';
+          }).join('');
+      }
+      list.innerHTML = html ||
+        '<p class="text-slate-500">Belum ada riwayat untuk perkara ini pada log yang sudah dimuat ' +
+        '(100 aktivitas terakhir) maupun catatan lokal. Buka Log Aktivitas untuk memuat ulang.</p>';
+    }
+    if (logAuditTerakhir === null && window.API.isLiveMode()) {
+      list.innerHTML = '<p class="text-slate-500">Memuat riwayat dari Log Aktivitas…</p>';
+      window.API.call('admin.audit.list', { limit: 100 }, { silent: true })
+        .then(function (res) {
+          logAuditTerakhir = res.logs || [];
+          if (currentModalCase && currentModalCase.id === c.id) tampilkan();
+        })
+        .catch(function () {
+          logAuditTerakhir = [];
+          if (currentModalCase && currentModalCase.id === c.id) tampilkan();
+        });
+    } else {
+      tampilkan();
+    }
+  }
+  function renderChecklistModal(c) {
+    var box = document.getElementById('modalChecklistAging');
+    var sumberBox = document.getElementById('modalSumberVerifikasi');
+    if (box && window.Sistem) {
+      var cek = window.Sistem.ringkasChecklist(c);
+      var agingSatu = window.Sistem.agingPerkara([c], window.Analytics.getTodayIsoLocal());
+      var h = agingSatu.daftar[0];
+      var html = '<p class="font-bold text-[#10203A]">Checklist ' + escapeHtml(c.stage) + '</p>' +
+        '<p>' + cek.daftar.map(function (i) {
+          return (i.selesai ? '✓ ' : '○ ') + escapeHtml(i.label);
+        }).join(' • ') + '</p>';
+      if (h) {
+        html += '<p>Aging pemantauan internal: <strong>' + escapeHtml(h.kategori) + '</strong>' +
+          (h.umurHari === null ? '' : ' (' + h.umurHari + ' hari sejak tonggak terakhir' +
+            (h.tonggakTerakhir ? ' ' + escapeHtml(h.tonggakTerakhir.label) + ' ' +
+              escapeHtml(window.Analytics.formatDateID(h.tonggakTerakhir.tanggal)) : '') + ')') +
+          '. Ambang internal, bukan tenggat hukum resmi.</p>';
+      }
+      box.innerHTML = html;
+      box.classList.remove('hidden');
+    }
+    if (sumberBox) {
+      var det = c.detail || {};
+      var sumber = c.sumberVerifikasi || det.sumberVerifikasi || '';
+      if (sumber) {
+        sumberBox.innerHTML = '<p><strong class="text-[#10203A]">Sumber verifikasi terakhir:</strong> ' +
+          escapeHtml(sumber) + '</p>';
+        sumberBox.classList.remove('hidden');
+      } else {
+        sumberBox.classList.add('hidden');
+      }
+    }
+  }
+
   function openCaseModalById(id) {
     var c = findCaseById(id);
     if (!c) return;
@@ -2416,6 +2788,8 @@
     document.getElementById('modalTahapNote').textContent = c.tahap;
 
     document.getElementById('modalAdminActions').classList.toggle('hidden', !isAdmin());
+    renderChecklistModal(c);
+    renderRiwayatModal(c);
 
     bukaModal('caseModal', '#btnCloseModal');
     refreshIcons();
@@ -2430,6 +2804,7 @@
   // MODAL 2: FORM TAMBAH / EDIT PERKARA (ADMIN)
   // =========================================================================
   function triggerAddCaseFlow() {
+    if (!gerbangTulisPreview('menambahkan perkara')) return;
     if (!isAdmin()) {
       showToast('Masuk sebagai Admin terlebih dahulu untuk menambahkan perkara.', 'warning');
       openLoginModal();
@@ -2509,8 +2884,21 @@
   }
 
   function openCaseForm(caseToEdit) {
+    if (!gerbangTulisPreview(caseToEdit ? 'mengedit perkara' : 'menambahkan perkara')) return;
     editingCase = caseToEdit || null;
     konfirmasiFormPerkara = null;
+    // SYS-08: pilihan sumber verifikasi selalu mulai kosong agar admin
+    // memilih sadar untuk perubahan kali ini.
+    var sumberSel = document.getElementById('cfSumberVerifikasi');
+    if (sumberSel && window.Sistem) {
+      sumberSel.innerHTML = '<option value="">— Pilih sumber verifikasi —</option>' +
+        window.Sistem.SUMBER_VERIFIKASI.map(function (x) {
+          return '<option value="' + escapeHtml(x) + '">' + escapeHtml(x) + '</option>';
+        }).join('');
+      sumberSel.value = '';
+    }
+    var catatanEl = document.getElementById('cfCatatanPerubahan');
+    if (catatanEl) catatanEl.value = '';
     document.getElementById('caseFormError').classList.add('hidden');
     var stageSel = document.getElementById('cfStage');
 
@@ -2633,6 +3021,13 @@
       tahap: tahap,
       detail: detail,
     };
+    // SYS-08: sumber verifikasi diteruskan bersama payload. Backend lama
+    // boleh mengabaikan field ini; ringkasan juga dicatat lokal sesudah
+    // simpan berhasil (lihat handleCaseFormSubmit).
+    var sumberEl = document.getElementById('cfSumberVerifikasi');
+    var catatanPerubahanEl = document.getElementById('cfCatatanPerubahan');
+    payload.sumberVerifikasi = sumberEl ? sumberEl.value : '';
+    payload.catatanPerubahan = catatanPerubahanEl ? catatanPerubahanEl.value.trim() : '';
     var versi = editingCase ? ambilVersiBaris(editingCase) : null;
     if (versi) {
       payload.versiBaris = versi.nilai;
@@ -2703,6 +3098,7 @@
 
   function handleCaseFormSubmit(e) {
     e.preventDefault();
+    if (!gerbangTulisPreview('menyimpan perkara')) return;
     var errBox = document.getElementById('caseFormError');
     errBox.classList.add('hidden');
     var payload = collectCaseFormPayload();
@@ -2712,6 +3108,30 @@
     }
 
     if (window.Sistem) {
+      // SYS-08: sumber verifikasi wajib untuk baris baru dan perubahan
+      // status/tanggal penting. Edit tanpa perubahan penting boleh kosong.
+      var payloadBanding = Object.assign({}, payload);
+      if (editingCase && payloadBanding.tahunBuku === undefined) {
+        payloadBanding.tahunBuku = editingCase.tahunBuku;
+      }
+      var perubahan = window.Sistem.perubahanPenting(editingCase, payloadBanding);
+      var galatSumber = window.Sistem.validasiSumberVerifikasi(
+        payload.sumberVerifikasi, payload.catatanPerubahan, perubahan.length > 0);
+      if (galatSumber) {
+        tampilkanGalatForm(galatSumber + (perubahan.length
+          ? ' Perubahan ini menyentuh ' +
+            (editingCase ? 'status/tanggal penting (' +
+              perubahan.map(function (x) { return x.label; }).join(', ') + ')'
+              : 'baris tahapan baru') +
+            '. Sumber dicatat pada ringkasan perubahan agar asal data dapat ditelusuri.'
+          : ''));
+        var sumberFokus = document.getElementById(
+          payload.sumberVerifikasi ? 'cfCatatanPerubahan' : 'cfSumberVerifikasi');
+        if (sumberFokus) sumberFokus.focus();
+        return;
+      }
+      payload.ringkasanPerubahan = window.Sistem.ringkasanPerubahan(
+        editingCase, payloadBanding, payload.sumberVerifikasi, payload.catatanPerubahan);
       // SYS-03: tonggak wajib sesuai status terkontrol yang dipilih.
       var parseT = window.ExcelParser.parseTanggalTeks;
       var det = payload.detail || {};
@@ -2786,6 +3206,14 @@
     reqPromise
       .then(function (res) {
         btn.disabled = false;
+        // SYS-08: catat ringkasan lokal (batasannya dinyatakan di form).
+        catatLogLokal({
+          waktu: new Date().toLocaleString('id-ID'),
+          noPerkara: payload.noPerkara,
+          stage: payload.stage,
+          sumberVerifikasi: payload.sumberVerifikasi || '',
+          ringkasan: payload.ringkasanPerubahan || '',
+        });
         closeCaseForm();
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
@@ -2850,7 +3278,18 @@
   // MODAL 3: HAPUS PERKARA (ADMIN)
   // =========================================================================
   function openDeleteModal(c) {
+    if (!gerbangTulisPreview('menghapus perkara')) return;
     deletingCase = c;
+    var sumberHapusSel = document.getElementById('deleteSumberVerifikasi');
+    if (sumberHapusSel && window.Sistem) {
+      sumberHapusSel.innerHTML = '<option value="">— Pilih sumber verifikasi —</option>' +
+        window.Sistem.SUMBER_VERIFIKASI.map(function (x) {
+          return '<option value="' + escapeHtml(x) + '">' + escapeHtml(x) + '</option>';
+        }).join('');
+      sumberHapusSel.value = '';
+    }
+    var alasanHapusEl = document.getElementById('deleteAlasan');
+    if (alasanHapusEl) alasanHapusEl.value = '';
     var fileLabel = c.tahunBuku ? (' (File Tahun ' + escapeHtml(c.tahunBuku) + ')') : '';
     document.getElementById('deleteModalText').innerHTML =
       'Anda akan menghapus perkara <strong>' + escapeHtml(c.noPerkara) + '</strong> pada sheet <strong>' + escapeHtml(c.stage.toUpperCase()) + '</strong>' + fileLabel + ' dari database Google Sheets. Tindakan ini tercatat di AUDIT_LOG.';
@@ -2865,16 +3304,40 @@
 
   function confirmDelete() {
     if (!deletingCase) return;
+    if (!gerbangTulisPreview('menghapus perkara')) return;
+    var sumberHapus = (document.getElementById('deleteSumberVerifikasi') || {}).value || '';
+    var alasanHapus = ((document.getElementById('deleteAlasan') || {}).value || '').trim();
+    var galatHapus = window.Sistem
+      ? window.Sistem.validasiSumberVerifikasi(sumberHapus, alasanHapus, true) : '';
+    if (galatHapus || !alasanHapus) {
+      showToast(galatHapus || 'Isi alasan hapus terlebih dahulu.', 'warning');
+      var fokusHapus = document.getElementById(sumberHapus ? 'deleteAlasan' : 'deleteSumberVerifikasi');
+      if (fokusHapus) fokusHapus.focus();
+      return;
+    }
+    var perkaraDihapus = deletingCase;
+    var ringkasanHapus = 'Hapus ' + perkaraDihapus.noPerkara + ' (' + perkaraDihapus.stage +
+      '). Sumber verifikasi: ' + sumberHapus + '. Alasan: ' + alasanHapus;
     var btn = document.getElementById('btnConfirmDelete');
     btn.disabled = true;
     window.API.deletePerkara({
-      id: deletingCase.id,
-      stage: deletingCase.stage,
-      noPerkara: deletingCase.noPerkara,
-      tahunBuku: deletingCase.tahunBuku,
+      id: perkaraDihapus.id,
+      stage: perkaraDihapus.stage,
+      noPerkara: perkaraDihapus.noPerkara,
+      tahunBuku: perkaraDihapus.tahunBuku,
+      sumberVerifikasi: sumberHapus,
+      alasanHapus: alasanHapus,
+      ringkasanPerubahan: ringkasanHapus,
     })
       .then(function (res) {
         btn.disabled = false;
+        catatLogLokal({
+          waktu: new Date().toLocaleString('id-ID'),
+          noPerkara: perkaraDihapus.noPerkara,
+          stage: perkaraDihapus.stage,
+          sumberVerifikasi: sumberHapus,
+          ringkasan: ringkasanHapus,
+        });
         closeDeleteModal();
         closeCaseModal();
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
@@ -2952,6 +3415,197 @@
     } else {
       hint.textContent = 'Target: 🗃️ Kertas Kerja Perkara ' + yr + ' — PTUN Palembang (file Google Sheets baru akan otomatis dibuat di Drive; file tahun lain tetap terpisah).';
     }
+    if (pendingImportResult) renderDiffImpor();
+  }
+
+  // =========================================================================
+  // SYS-08: DIFF IMPOR + SNAPSHOT PRA-IMPOR + PEMBATALAN SEBELUM COMMIT
+  // Pratinjau tidak menulis apa pun. Diff mengikuti mode yang sudah ada:
+  // upsert tidak pernah mengklaim hapus; replace menampilkan baris lama
+  // cakupan tahun tujuan+tahapan terdeteksi yang akan terhapus.
+  // =========================================================================
+  function modeImporAktif() {
+    var radio = document.querySelector('input[name="importMode"]:checked');
+    return radio ? radio.value : 'upsert';
+  }
+  function tahunTargetImpor() {
+    var yrInput = document.getElementById('importTargetYear');
+    var yr = yrInput ? Number(yrInput.value) : 0;
+    return yr >= 2000 && yr <= 2100 ? yr : null;
+  }
+  function perbaruiStatusSnapshotImpor() {
+    var statusEl = document.getElementById('importSnapshotStatus');
+    var btnSnapshot = document.getElementById('btnUnduhSnapshotImpor');
+    var btnSync = document.getElementById('btnSyncToSheets');
+    var tanda = diffImporTerakhir && window.Sistem
+      ? window.Sistem.tandaTanganDiffImpor(diffImporTerakhir) : '';
+    var sesuai = !!(snapshotImporTerakhir && tanda &&
+      snapshotImporTerakhir.tandaTangan === tanda);
+    if (statusEl) {
+      statusEl.textContent = !diffImporTerakhir
+        ? 'Snapshot belum dapat diunduh: diff belum valid.'
+        : sesuai
+          ? 'Snapshot pra-impor sudah diunduh dan sesuai diff final ini (' +
+            snapshotImporTerakhir.jumlahBaris + ' baris, ' +
+            snapshotImporTerakhir.diunduhPada + ').'
+          : 'Snapshot pra-impor WAJIB diunduh untuk diff final ini sebelum sinkronisasi' +
+            (snapshotImporTerakhir
+              ? '; snapshot sebelumnya tidak berlaku karena mode/tahun/tahapan/diff berubah.'
+              : '.');
+    }
+    if (btnSnapshot) btnSnapshot.disabled = !diffImporTerakhir;
+    if (btnSync) btnSync.disabled = !diffImporTerakhir || !sesuai;
+    return sesuai;
+  }
+  function renderDiffImpor() {
+    var box = document.getElementById('importDiffBox');
+    if (!box) return;
+    if (!pendingImportResult || !window.Sistem) {
+      box.classList.add('hidden');
+      diffImporTerakhir = null;
+      perbaruiStatusSnapshotImpor();
+      return;
+    }
+    if (isPreviewOverride) {
+      // P1: diff dari pratinjau lokal menyesatkan (bukan keadaan server).
+      diffImporTerakhir = null;
+      box.innerHTML = '<p class="text-xs font-bold text-rose-700">Diff impor tidak dihitung dari pratinjau lokal</p>' +
+        '<p class="text-[11px] text-slate-600 leading-relaxed">Data yang tampil adalah pratinjau lokal Excel ' +
+        '(hanya-baca), bukan data server. Baris server di luar pratinjau bisa terhapus pada mode ' +
+        'Ganti Isi tanpa tampil sebagai Hapus. Batalkan impor ini, segarkan data server ' +
+        '(tombol Atur Ulang Pratinjau atau Segarkan), lalu unggah ulang file impor.</p>';
+      box.classList.remove('hidden');
+      perbaruiStatusSnapshotImpor();
+      return;
+    }
+    var stages = pendingImportResult.detectedSheets.map(function (x) { return x.stage; });
+    var diff = window.Sistem.diffImpor(pendingImportResult.cases, allCases, {
+      mode: modeImporAktif(),
+      targetYear: tahunTargetImpor(),
+      stages: stages,
+    });
+    if (diff.valid === false) {
+      diffImporTerakhir = null;
+      box.innerHTML = '<p class="text-xs font-bold text-rose-700">Diff impor tidak valid</p>' +
+        '<p class="text-[11px] text-slate-600 leading-relaxed">' +
+        escapeHtml(diff.alasanTidakValid) +
+        ' Unduhan snapshot dan sinkronisasi dinonaktifkan sampai tahun tujuan benar.</p>';
+      box.classList.remove('hidden');
+      perbaruiStatusSnapshotImpor();
+      return;
+    }
+    diffImporTerakhir = diff;
+    var r = diff.ringkasan;
+    var labelKategori = {
+      tambah: 'Tambah', ubah: 'Ubah', hapus: 'Hapus (Replace)',
+      tetap: 'Tetap ada (tidak dihapus)', tidakBerubah: 'Tidak berubah',
+    };
+    var warnaKategori = {
+      tambah: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      ubah: 'bg-amber-50 text-amber-800 border-amber-200',
+      hapus: 'bg-rose-50 text-rose-700 border-rose-200',
+      tetap: 'bg-slate-100 text-slate-600 border-slate-200',
+      tidakBerubah: 'bg-slate-50 text-slate-500 border-slate-200',
+    };
+    var menarik = diff.entri.filter(function (e) {
+      return e.kategori === 'hapus' || e.kategori === 'ubah' || e.kategori === 'tambah';
+    });
+    box.innerHTML =
+      '<p class="text-xs font-bold text-[#10203A]">Diff impor sebelum diterapkan ' +
+      '(pratinjau, belum ada yang ditulis)</p>' +
+      '<p class="text-[11px] text-slate-600 leading-relaxed">' + escapeHtml(diff.catatanMode) +
+      ' Cakupan diff: file tahun buku ' + escapeHtml(diff.targetYear || '-') +
+      ', tahapan ' + escapeHtml(stages.join(', ')) + '; ' + r.diLuarCakupan +
+      ' baris dasbor lain di luar cakupan tidak tersentuh.' +
+      (r.lamaTanpaTahunBuku
+        ? ' Perhatian: ' + r.lamaTanpaTahunBuku + ' baris tahapan terdeteksi tanpa tahun buku ' +
+          'tidak dimasukkan diff karena file tujuannya tidak dapat dipastikan dari frontend.'
+        : '') + '</p>' +
+      '<div class="grid grid-cols-2 sm:grid-cols-5 gap-2">' +
+      [['Tambah', r.tambah], ['Ubah', r.ubah], ['Hapus', r.hapus],
+       ['Tetap ada', r.tetap], ['Tidak berubah', r.tidakBerubah]].map(function (x) {
+        return '<div class="p-2.5 rounded-xl border border-[#E6ECF2] bg-[#F8FAFC] text-center">' +
+          '<p class="text-lg font-extrabold text-[#10203A] tabular-nums">' + x[1] + '</p>' +
+          '<p class="text-[10.5px] font-semibold text-slate-500">' + x[0] + '</p></div>';
+      }).join('') + '</div>' +
+      (r.duplikatDalamFile
+        ? '<p class="text-[11px] font-semibold text-rose-700">Peringatan: ' +
+          r.duplikatDalamFile + ' kelompok nomor+tahapan ganda di dalam file impor.</p>'
+        : '') +
+      (menarik.length
+        ? '<ul class="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">' +
+          menarik.slice(0, 60).map(function (e) {
+            var detailBeda = e.perubahan.length
+              ? '<br><span class="text-slate-500">' + e.perubahan.slice(0, 6).map(function (b) {
+                  return escapeHtml(b.label + ': "' + b.sebelum + '" → "' + b.sesudah + '"');
+                }).join('; ') +
+                (e.perubahan.length > 6 ? '; …dan ' + (e.perubahan.length - 6) + ' field lain' : '') +
+                '</span>'
+              : '';
+            var qc = e.peringatanQc.length
+              ? '<br><span class="text-rose-700">QC: ' + escapeHtml(e.peringatanQc.join(' ')) + '</span>'
+              : '';
+            return '<li class="p-2.5 rounded-xl border border-[#E6ECF2] text-[11px] text-slate-700">' +
+              '<span class="inline-flex px-1.5 py-0.5 rounded-md border text-[10px] font-bold ' +
+              warnaKategori[e.kategori] + '">' + labelKategori[e.kategori] + '</span> ' +
+              '<strong class="text-[#10203A]">' + escapeHtml(e.noPerkara) + '</strong> (' +
+              escapeHtml(e.stage) + ')' + detailBeda + qc + '</li>';
+          }).join('') + '</ul>' +
+          (menarik.length > 60
+            ? '<p class="text-[11px] text-slate-500">…dan ' + (menarik.length - 60) +
+              ' baris tambah/ubah/hapus lain. Ringkasan angka di atas adalah total penuh.</p>'
+            : '')
+        : '<p class="text-[11px] text-emerald-700 font-medium">Tidak ada baris tambah/ubah/hapus pada diff ini.</p>');
+    box.classList.remove('hidden');
+    perbaruiStatusSnapshotImpor();
+    refreshIcons();
+  }
+  function unduhSnapshotImpor() {
+    if (!requireAdmin('mengunduh snapshot pra-impor')) return;
+    if (!gerbangTulisPreview('mengunduh snapshot pra-impor')) return;
+    if (!pendingImportResult || !window.Sistem) return;
+    renderDiffImpor();
+    if (!diffImporTerakhir) {
+      showToast('Diff impor belum valid; perbaiki tahun tujuan/data server terlebih dahulu.', 'warning');
+      return;
+    }
+    var stages = pendingImportResult.detectedSheets.map(function (x) { return x.stage; });
+    var snapshot = window.Sistem.snapshotPraImpor(allCases, {
+      mode: modeImporAktif(),
+      targetYear: tahunTargetImpor(),
+      stages: stages,
+      diambilPada: new Date().toISOString(),
+    });
+    if (snapshot.valid === false) {
+      showToast(snapshot.alasanTidakValid, 'warning');
+      return;
+    }
+    snapshot.tandaTanganDiff = window.Sistem.tandaTanganDiffImpor(diffImporTerakhir);
+    var blob = new Blob([JSON.stringify(snapshot, null, 2)],
+      { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'snapshot-pra-impor-' + (snapshot.tahunBukuTujuan || 'tahun') + '-' +
+      snapshot.modeImpor + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    snapshotImporTerakhir = {
+      tandaTangan: snapshot.tandaTanganDiff,
+      mode: snapshot.modeImpor,
+      targetYear: snapshot.tahunBukuTujuan,
+      stages: snapshot.tahapan.slice(),
+      jumlahBaris: snapshot.jumlahBaris,
+      diunduhPada: new Date().toLocaleString('id-ID'),
+    };
+    perbaruiStatusSnapshotImpor();
+    showToast('Snapshot pra-impor diunduh: ' + snapshot.jumlahBaris +
+      ' baris cakupan tahun ' + snapshot.tahunBukuTujuan +
+      (snapshot.jumlahTanpaTahunBuku
+        ? ' (termasuk ' + snapshot.jumlahTanpaTahunBuku +
+          ' baris tanpa tahun buku bertanda khusus)' : '') + '.', 'success');
   }
 
   function openImportModal(parsed, fileName) {
@@ -3007,12 +3661,18 @@
     document.getElementById('importModeBox').classList.toggle('hidden', !canSync);
     document.getElementById('importYearTargetBox').classList.toggle('hidden', !canSync);
     document.getElementById('importAuthHint').classList.toggle('hidden', canSync);
+    var snapshotBox = document.getElementById('importSnapshotBox');
+    if (snapshotBox) snapshotBox.classList.toggle('hidden', !canSync);
+    var konfirmasiSnapshot = document.getElementById('importKonfirmasiSnapshot');
+    if (konfirmasiSnapshot) konfirmasiSnapshot.checked = false;
+    snapshotImporTerakhir = null;
 
     var yrInput = document.getElementById('importTargetYear');
     if (yrInput) {
       yrInput.value = String(parsed.dominantYear || new Date().getFullYear());
       updateImportTargetYearHint();
     }
+    renderDiffImpor();
 
     bukaModal('importModal', '#btnCancelImport');
     refreshIcons();
@@ -3021,6 +3681,8 @@
   function closeImportModal() {
     tutupModal('importModal');
     pendingImportResult = null;
+    diffImporTerakhir = null;
+    snapshotImporTerakhir = null;
   }
 
   function applyImportPreviewLocal() {
@@ -3052,54 +3714,111 @@
     refreshAllViews();
     updateConnectionUI();
     closeImportModal();
-    showToast('Preview lokal diterapkan: ' + allCases.length + ' baris tahapan dari ' + pendingImportFileName + '.', 'success');
+    showToast('Pratinjau lokal diterapkan (hanya-baca): ' + allCases.length +
+      ' baris tahapan dari ' + pendingImportFileName +
+      '. Edit/hapus/sinkronisasi impor ditolak sampai data server dimuat ulang ' +
+      '(Atur Ulang Pratinjau atau Segarkan).', 'success');
   }
 
   function syncImportToGoogleSheets() {
     if (!pendingImportResult) return;
-    var modeRadio = document.querySelector('input[name="importMode"]:checked');
-    var mode = modeRadio ? modeRadio.value : 'upsert';
+    if (!requireAdmin('menyinkronkan impor Excel')) return;
+    if (!gerbangTulisPreview('menyinkronkan impor Excel')) return;
+    var mode = modeImporAktif();
     var stages = pendingImportResult.detectedSheets.map(function (s) { return s.stage; });
-    var yrInput = document.getElementById('importTargetYear');
-    var targetYear = yrInput ? Number(yrInput.value) : (pendingImportResult.dominantYear || new Date().getFullYear());
-    if (!targetYear || targetYear < 2000 || targetYear > 2100) {
-      showToast('Masukkan 4 digit Tahun File Spreadsheet yang valid sebelum menyimpan.', 'error');
+    var targetYear = tahunTargetImpor();
+    if (!targetYear) {
+      showToast('Masukkan 4 digit Tahun File Spreadsheet yang valid sebelum menyimpan. ' +
+        'Diff dan snapshot dinonaktifkan sampai tahun tujuan benar.', 'error');
+      renderDiffImpor();
       return;
     }
-
-    if (peringatanImporSistem.length) {
-      var lanjut = window.confirm(
-        'Ada ' + peringatanImporSistem.length + ' peringatan sistem pada file impor ' +
-        '(usulan normalisasi nomor, varian TF/PU/KI, nomor ganda, dan/atau tonggak belum lengkap). ' +
-        'Nomor dan status file tidak diubah otomatis. Lanjutkan sinkronisasi apa adanya?');
-      if (!lanjut) return;
+    renderDiffImpor();
+    if (!diffImporTerakhir) {
+      showToast('Diff impor belum valid; sinkronisasi dibatalkan sebelum ada yang ditulis.', 'warning');
+      return;
+    }
+    if (!perbaruiStatusSnapshotImpor()) {
+      showToast('Unduh snapshot pra-impor yang sesuai diff final ini terlebih dahulu. ' +
+        'Belum ada data yang ditulis.', 'warning');
+      return;
+    }
+    var konfirmasiSnapshot = document.getElementById('importKonfirmasiSnapshot');
+    if (!konfirmasiSnapshot || !konfirmasiSnapshot.checked) {
+      showToast('Periksa diff impor dan centang konfirmasi snapshot pra-impor terlebih dahulu. ' +
+        'Belum ada data yang ditulis.', 'warning');
+      return;
     }
 
     var btn = document.getElementById('btnSyncToSheets');
     btn.disabled = true;
+    var tandaSnapshot = snapshotImporTerakhir.tandaTangan;
+    var kasusImpor = pendingImportResult.cases;
 
-    window.API.importBatch(mode, pendingImportResult.cases, stages, targetYear)
-      .then(function (res) {
+    // P1: muat ulang data live dan hitung ulang diff final terhadap
+    // keadaan server segar. Bila diff berubah, snapshot lama tidak
+    // berlaku dan sinkronisasi berhenti sebelum commit.
+    loadData({ force: true, resetOverride: true }).then(function (ok) {
+      if (!ok || isPreviewOverride) {
         btn.disabled = false;
-        closeImportModal();
-        var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
-        if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
-          allCases = normalisasiKasusMasuk(sesudah.data.cases);
-          syncServerArchiveMeta(sesudah.data);
-          lastSyncText = sesudah.data.lastSync || '';
-          isPreviewOverride = false;
-          populateYearSelectors();
-          refreshAllViews();
-          updateConnectionUI();
-        } else {
-          loadData({ force: true, resetOverride: true });
-        }
-        showToast((res && res.data && res.data.message) || 'Sinkronisasi Excel ke Google Sheets selesai!', 'success');
-      })
-      .catch(function (err) {
+        showToast('Gagal memuat ulang data server; sinkronisasi dibatalkan sebelum ada yang ditulis.', 'error');
+        return null;
+      }
+      if (!pendingImportResult) { btn.disabled = false; return null; }
+      peringatanImporSistem = window.Sistem
+        ? window.Sistem.periksaImpor(kasusImpor, allCases) : [];
+      renderDiffImpor();
+      if (!diffImporTerakhir ||
+          window.Sistem.tandaTanganDiffImpor(diffImporTerakhir) !== tandaSnapshot) {
         btn.disabled = false;
-        showToast(err.message || 'Gagal menyinkronkan file Excel ke Google Sheets.', 'error');
-      });
+        if (konfirmasiSnapshot) konfirmasiSnapshot.checked = false;
+        perbaruiStatusSnapshotImpor();
+        showToast('Data server berubah sejak snapshot diunduh, jadi diff final berbeda dan ' +
+          'snapshot lama tidak berlaku. Periksa diff terbaru, unduh snapshot baru, lalu sinkronkan lagi. ' +
+          'Belum ada data yang ditulis.', 'warning');
+        return null;
+      }
+      var rDiff = diffImporTerakhir.ringkasan;
+      var lanjut = window.confirm(
+        'Diff final terhadap data server segar, mode ' +
+        (mode === 'replace' ? 'Ganti Isi (Replace)' : 'Gabung/Perbarui (Upsert)') +
+        ' file tahun ' + targetYear + ': tambah ' + rDiff.tambah + ', ubah ' + rDiff.ubah +
+        ', hapus ' + rDiff.hapus + ', tetap ada ' + rDiff.tetap +
+        ', tidak berubah ' + rDiff.tidakBerubah + '. ' +
+        (peringatanImporSistem.length
+          ? 'Ada ' + peringatanImporSistem.length + ' peringatan sistem pada file impor ' +
+            '(usulan normalisasi nomor, varian TF/PU/KI, nomor ganda, dan/atau tonggak belum lengkap). ' +
+            'Nomor dan status file tidak diubah otomatis. '
+          : '') +
+        'Backend belum menyediakan undo batch. Terapkan impor ini sekarang?');
+      if (!lanjut) {
+        btn.disabled = false;
+        perbaruiStatusSnapshotImpor();
+        return null;
+      }
+      return window.API.importBatch(mode, kasusImpor, stages, targetYear);
+    }).then(function (res) {
+      if (!res) return;
+      btn.disabled = false;
+      closeImportModal();
+      var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
+      if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
+        allCases = normalisasiKasusMasuk(sesudah.data.cases);
+        syncServerArchiveMeta(sesudah.data);
+        lastSyncText = sesudah.data.lastSync || '';
+        isPreviewOverride = false;
+        populateYearSelectors();
+        refreshAllViews();
+        updateConnectionUI();
+      } else {
+        loadData({ force: true, resetOverride: true });
+      }
+      showToast((res && res.data && res.data.message) || 'Sinkronisasi Excel ke Google Sheets selesai!', 'success');
+    }).catch(function (err) {
+      btn.disabled = false;
+      perbaruiStatusSnapshotImpor();
+      showToast(err.message || 'Gagal menyinkronkan file Excel ke Google Sheets.', 'error');
+    });
   }
 
   // =========================================================================
@@ -3584,9 +4303,10 @@
   function loadAuditLogsModal() {
     var tbody = document.getElementById('auditLogTbody');
     tbody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-slate-400">Memuat riwayat...</td></tr>';
-    window.API.call('admin.audit.list', { limit: 60 }, { silent: true })
+    window.API.call('admin.audit.list', { limit: 100 }, { silent: true })
       .then(function (res) {
         var logs = res.logs || [];
+        logAuditTerakhir = logs;
         if (logs.length === 0) {
           tbody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-slate-400">Belum ada aktivitas tercatat.</td></tr>';
           return;
@@ -3616,13 +4336,29 @@
       showToast('Tidak ada data untuk diekspor.', 'error');
       return;
     }
-    var headers = ['No', 'Tahapan', 'Nomor Perkara', 'Pemohon / Jenis', 'Tgl Daftar', 'Tgl Kirim / Penetapan', 'No. Upaya Hukum / Info', 'Tgl Putus', 'Durasi (Hari)', 'Status', 'Tahap Terakhir'];
+    // SYS-06: ekspor memakai label cakupan yang sama (tahun buku/file,
+    // tahun register, beban tahun filter) dan sel formula dinetralkan.
+    var labelEkspor = labelCakupanAktif(filtered);
+    var cakupanEkspor = (labelEkspor
+      ? labelEkspor.teksRingkas + ' ' + labelEkspor.teksFilter : '') +
+      ' Baris diekspor: ' + filtered.length + '. Filter aktif: beban tahun ' +
+      activeYearFilter + ', tahapan ' + activeStageFilter + ', status ' +
+      activeStatusFilter + (searchQuery.trim()
+        ? ', cari "' + searchQuery.trim() + '"' : '') + '.';
+    var headers = ['No', 'Tahapan', 'Nomor Perkara', 'Pemohon / Jenis', 'Tgl Daftar Tahapan', 'Tgl Kirim / Penetapan', 'No. Upaya Hukum / Info', 'Tgl Putus', 'Durasi (Hari)', 'Status', 'Tahap Terakhir', 'Tahun Buku/File', 'Tahun Register', 'Cakupan Filter'];
     var rows = filtered.map(function (c, idx) {
       var dur = window.Analytics.diffDays(c.daftar, c.putus);
       if (dur === null) dur = window.Analytics.diffDays(c.daftar, c.kirim);
       if (dur === null) dur = '-';
-      return [idx + 1, c.stage, c.noPerkara, c.pemohon, c.daftar, c.kirim, c.noUpaya, c.putus, dur, c.status, c.tahap]
-        .map(function (v) { return '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"'; }).join(',');
+      return [idx + 1, c.stage, c.noPerkara, c.pemohon, c.daftar, c.kirim, c.noUpaya, c.putus, dur, c.status, c.tahap,
+        window.Sistem ? (window.Sistem.tahunBukuBaris(c) || '') : (c.tahunBuku || ''),
+        window.Sistem ? (window.Sistem.tahunRegisterNomor(c.noPerkara) || '') : '',
+        cakupanEkspor]
+        .map(function (v) {
+          var teksSel = String(v === null || v === undefined ? '' : v);
+          if (/^[ \t\r\n\uFEFF]*[=+\-@]/.test(teksSel)) teksSel = "'" + teksSel;
+          return '"' + teksSel.replace(/"/g, '""') + '"';
+        }).join(',');
     });
     var csv = '\uFEFF' + [headers.join(',')].concat(rows).join('\n');
     var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -3653,7 +4389,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.6.0-dasbor', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.7.0-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });
@@ -3688,6 +4424,7 @@
     });
 
     window.API.warmUp();
+    isiDefinisiTahun();
     setDataLoadBanner();
     applyBrandingUI();
     updateAuthUI();
@@ -3983,6 +4720,16 @@
     document.getElementById('btnTk1ExportCsv').addEventListener('click', exportCsvPencocokanTk1);
     document.getElementById('cfNoPerkara').addEventListener('input', debounce(perbaruiPetunjukNomor, 250));
 
+    // SYS-05/07 panel QC: filter + ekspor CSV QC khusus admin
+    ['qcFilterKategori', 'qcFilterTahapan', 'qcFilterTahunBuku'].forEach(function (id) {
+      var elQc = document.getElementById(id);
+      if (elQc) elQc.addEventListener('change', renderQcWorkspace);
+    });
+    var qcCari = document.getElementById('qcCariTemuan');
+    if (qcCari) qcCari.addEventListener('input', debounce(renderQcWorkspace, 200));
+    var btnExportQc = document.getElementById('btnExportCsvQc');
+    if (btnExportQc) btnExportQc.addEventListener('click', exportCsvQc);
+
     // Audit view buttons
     document.getElementById('btnAuditViewRefresh').addEventListener('click', renderAuditWorkspace);
     document.getElementById('btnAuditViewLogin').addEventListener('click', openLoginModal);
@@ -3993,6 +4740,11 @@
     document.getElementById('btnCancelImport').addEventListener('click', closeImportModal);
     document.getElementById('btnApplyPreview').addEventListener('click', applyImportPreviewLocal);
     document.getElementById('btnSyncToSheets').addEventListener('click', syncImportToGoogleSheets);
+    var btnSnapshotImpor = document.getElementById('btnUnduhSnapshotImpor');
+    if (btnSnapshotImpor) btnSnapshotImpor.addEventListener('click', unduhSnapshotImpor);
+    document.querySelectorAll('input[name="importMode"]').forEach(function (radio) {
+      radio.addEventListener('change', renderDiffImpor);
+    });
 
     // Modal Detail
     document.getElementById('btnCloseModal').addEventListener('click', closeCaseModal);

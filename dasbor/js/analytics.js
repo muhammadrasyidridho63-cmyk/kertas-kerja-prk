@@ -296,7 +296,7 @@
     return findings;
   }
 
-  function computeMetrics(cases, trendYear) {
+  function computeMetrics(cases, trendYear, opsi) {
     var total = cases.length;
     var selesai = cases.filter(apakahSelesai).length;
     var proses = total - selesai;
@@ -418,6 +418,15 @@
 
     var qcFindings = detectQcFindings(cases);
     var completionNotes = detectCompletionNotes(cases);
+    // SYS-05/07: QC kelengkapan lintas tahapan + aging Dalam Proses.
+    // Tanggal acuan aging dapat dipaksa lewat opsi (tes deterministik);
+    // bawaan hari ini waktu lokal. Ambang adalah pemantauan internal.
+    var qcKelengkapan = window.Sistem && window.Sistem.qcKelengkapan
+      ? window.Sistem.qcKelengkapan(cases) : null;
+    var aging = window.Sistem && window.Sistem.agingPerkara
+      ? window.Sistem.agingPerkara(cases,
+          (opsi && opsi.tanggalAcuanAging) || getTodayIsoLocal())
+      : null;
 
     // B-07: baris tahapan vs nomor perkara unik pada cakupan yang sama.
     var uniqueNoSet = {};
@@ -509,6 +518,8 @@
       waitingKasasi: waitingReturn.filter(function (c) { return c.stage === 'Kasasi'; }),
       qcFindings: qcFindings,
       completionNotes: completionNotes,
+      qcKelengkapan: qcKelengkapan,
+      aging: aging,
       uniqueCaseCount: uniqueCaseCount,
       masukTrendYearCount: masukTrendYearCount,
       kasasiTotalRows: kasasiRows.length,

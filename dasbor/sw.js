@@ -1,22 +1,22 @@
-/* Service worker dasbor Kertas Kerja PRK v3.6.0 di subfolder /dasbor/.
+/* Service worker dasbor Kertas Kerja PRK v3.7.0 di subfolder /dasbor/.
    Hanya aset statis milik aplikasi sendiri yang disimpan.
    Respons API backend dan data perkara TIDAK PERNAH di-cache. */
 'use strict';
 
-var VERSI_CACHE = 'kertas-kerja-prk-dasbor-v3.6.0';
+var VERSI_CACHE = 'kertas-kerja-prk-dasbor-v3.7.0';
 var ASET_STATIS = [
   './',
   './index.html',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './css/style.css?v=3.6.0',
-  './js/config.js?v=3.6.0',
-  './js/api.js?v=3.6.0',
-  './js/sistem.js?v=3.6.0',
-  './js/excel-parser.js?v=3.6.0',
-  './js/analytics.js?v=3.6.0',
-  './js/app.js?v=3.6.0'
+  './css/style.css?v=3.7.0',
+  './js/config.js?v=3.7.0',
+  './js/api.js?v=3.7.0',
+  './js/sistem.js?v=3.7.0',
+  './js/excel-parser.js?v=3.7.0',
+  './js/analytics.js?v=3.7.0',
+  './js/app.js?v=3.7.0'
 ];
 
 self.addEventListener('install', function (event) {

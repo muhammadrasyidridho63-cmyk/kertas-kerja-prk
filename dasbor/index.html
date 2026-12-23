@@ -61,7 +61,7 @@
 
   <!-- SheetJS tidak dimuat di awal. excel-parser.js memuatnya malas hanya saat impor Excel. -->
 
-  <link rel="stylesheet" href="css/style.css?v=3.6.0" />
+  <link rel="stylesheet" href="css/style.css?v=3.7.0" />
 </head>
 <body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
@@ -384,6 +384,10 @@
             <p id="scopeNote" class="text-[11px] sm:text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
               Cakupan data: tahun buku 2025–2026. Arsip pra-2025 tidak dimasukkan ke statistik utama; tahapan baru perkara lama pada tahun buku ini tetap dicatat.
             </p>
+            <details class="no-print mt-1 max-w-3xl">
+              <summary class="text-[11px] font-semibold text-[#0B6F78] cursor-pointer">Apa arti tahun register, tahun buku/file, beban tahun, arsip pra-2025, dan sisa lama?</summary>
+              <div class="definisi-tahun-isi text-[11px] text-slate-600 leading-relaxed mt-1.5 space-y-1"></div>
+            </details>
           </div>
 
           <!-- Pill Filters kanan (Persis Date Pill + Filters Button di Referensi) -->
@@ -681,6 +685,7 @@
           <div>
             <h1 id="casesViewTitle" class="text-xl font-extrabold text-[#10203A]">Eksplorasi Data Perkara</h1>
             <p class="text-xs text-slate-500 mt-0.5">Klik pada baris perkara untuk membuka timeline lengkap seluruh kolom Excel.</p>
+            <p id="casesScopeNote" class="text-[11px] sm:text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed"></p>
           </div>
           <div class="flex items-center gap-2 no-print flex-wrap">
             <button id="btnAddCaseTable" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white shadow-xs cursor-pointer">
@@ -791,6 +796,7 @@
             <p id="carryoverViewSub" class="text-xs text-slate-500 mt-0.5">
               Daftar perkara terdaftar pada tahun sebelumnya yang belum putus dan terbawa menjadi beban tahun berjalan.
             </p>
+            <p id="carryoverScopeNote" class="text-[11px] sm:text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed"></p>
           </div>
 
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full bg-white px-3 py-2 rounded-xl border border-[#E6ECF2] shadow-xs text-xs no-print" title="Pilih tahun acuan untuk melihat sisa perkara dari tahun-tahun sebelumnya yang belum putus sebelum masuk tahun ini.">
@@ -936,6 +942,7 @@
           </div>
           <span id="qcViewSummary" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-[#F05A4A] border border-rose-200 self-start">Memuat data…</span>
         </div>
+        <p id="qcScopeNote" class="text-[11px] sm:text-xs text-slate-500 leading-relaxed"></p>
 
         <div class="crm-card p-5 text-xs text-slate-600 leading-relaxed space-y-2">
           <h2 class="text-sm font-bold text-[#10203A]">Definisi Audit QC &amp; kelengkapan</h2>
@@ -943,6 +950,56 @@
           <p><strong class="text-[#10203A]">Kelengkapan checklist tidak ditampilkan sebagai persen</strong> di aplikasi ini; persen pada dashboard adalah tingkat penyelesaian baris tahapan. Checklist kosong tidak otomatis anomali: tahapnya bisa belum waktunya, memori/kontra bisa memang tidak diajukan, dan langkah kondisional (sumpah novum, teguran, media massa, surat Presiden/DPR) memang boleh tidak ada. QC juga tidak memeriksa format tanggal rusak, urutan tanggal selain aturan (4), konsistensi status terhadap tanggal putus, dan kebenaran isi terhadap berkas fisik.</p>
           <p><strong class="text-[#10203A]">Perlu dilengkapi / perlu verifikasi</strong> adalah kategori terpisah dari anomali: identitas baris kosong, checklist kosong padahal tonggak sesudahnya sudah terisi, dan nama Pemohon berbeda antar-tahapan untuk nomor yang sama. Isinya patut diperiksa pengelola data, tetapi belum tentu salah, dan tidak dihitung sebagai temuan QC.</p>
         </div>
+
+        <!-- SYS-05/07: QC kelengkapan pemohon, lintas tahapan, aging -->
+        <section class="crm-card p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-[#10203A]">Kelengkapan Pemohon &amp; Lintas Tahapan</h2>
+              <p class="text-[11px] text-slate-500 mt-0.5">Pemohon kosong per tahapan/tahun buku, pemohon berbeda antar-tahapan, tahapan lanjutan tanpa tahapan sebelumnya pada cakupan, duplikat nomor+tahapan, dan baris selesai yang tonggak akhirnya belum lengkap. Klik temuan untuk detail; tombol edit hanya untuk admin.</p>
+            </div>
+            <button id="btnExportCsvQc" type="button" class="hidden no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer self-start shrink-0">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Ekspor CSV QC (Admin)</span>
+            </button>
+          </div>
+          <div id="qcSysRingkasan" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3"></div>
+          <div class="flex flex-col lg:flex-row lg:items-center gap-2 no-print">
+            <select id="qcFilterKategori" aria-label="Filter kategori QC" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">
+              <option value="ALL">Semua kategori</option>
+              <option value="PEMOHON_KOSONG">Pemohon kosong</option>
+              <option value="PEMOHON_BERBEDA">Pemohon berbeda antar-tahapan</option>
+              <option value="TANPA_TAHAPAN_SEBELUMNYA">Tanpa tahapan sebelumnya</option>
+              <option value="DUPLIKAT_NOMOR_TAHAPAN">Duplikat nomor + tahapan</option>
+              <option value="SELESAI_TONGAK_BELUM">Selesai, tonggak akhir belum</option>
+            </select>
+            <select id="qcFilterTahapan" aria-label="Filter tahapan QC" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">
+              <option value="ALL">Semua tahapan</option>
+              <option value="Banding">Banding</option>
+              <option value="Kasasi">Kasasi</option>
+              <option value="PK">PK</option>
+              <option value="Eksekusi">Eksekusi</option>
+            </select>
+            <select id="qcFilterTahunBuku" aria-label="Filter tahun buku QC" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">
+              <option value="ALL">Semua tahun buku</option>
+            </select>
+            <input id="qcCariTemuan" type="text" placeholder="Cari nomor / pemohon…" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+          </div>
+          <p id="qcSysInfo" class="text-[11px] text-slate-500"></p>
+          <ul id="qcSysTemuanList" class="space-y-2 text-xs text-slate-600 max-h-[420px] overflow-y-auto pr-1 print:max-h-none print:overflow-visible"></ul>
+          <div class="border-t border-[#E6ECF2] pt-4 space-y-3">
+            <div>
+              <h3 class="text-sm font-bold text-[#10203A]">Aging Dalam Proses &amp; Checklist Belum Lengkap</h3>
+              <p id="qcAmbangAging" class="text-[11px] text-slate-500 mt-0.5 leading-relaxed"></p>
+            </div>
+            <div id="qcAgingRingkasan" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3"></div>
+            <ul id="qcAgingList" class="space-y-2 text-xs text-slate-600 max-h-[420px] overflow-y-auto pr-1 print:max-h-none print:overflow-visible"></ul>
+          </div>
+          <details class="no-print">
+            <summary class="text-[11px] font-semibold text-[#0B6F78] cursor-pointer">Definisi tahun: register, buku/file, beban, arsip pra-2025, sisa lama, baris vs nomor unik</summary>
+            <div class="definisi-tahun-isi text-[11px] text-slate-600 leading-relaxed mt-1.5 space-y-1"></div>
+          </details>
+        </section>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div class="crm-card p-5 border-t-4 border-t-[#F05A4A]">
@@ -1031,6 +1088,7 @@
           <div>
             <h1 class="text-xl font-extrabold text-[#10203A]">Pencocokan TK1/SIPP</h1>
             <p class="text-xs text-slate-500 mt-0.5">Unggah ekspor Excel TK1 format <code>cetak_form</code> untuk dicocokkan dengan data dasbor yang sedang dimuat. Pratinjau hanya-baca: tidak ada data yang ditulis, dan nama para pihak tidak ditampilkan maupun diekspor.</p>
+            <p id="tk1ScopeNote" class="text-[11px] sm:text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed"></p>
           </div>
           <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#EDFBFB] text-[#0B6F78] border border-[#BFECEC] self-start">Khusus Admin &bull; Read-Only</span>
         </div>
@@ -1094,7 +1152,7 @@
           <i data-lucide="external-link" class="w-3 h-3"></i>
         </a>
       </div>
-      <span class="flex items-center gap-3 flex-wrap justify-center sm:justify-end"><a href="../" class="font-semibold text-[#0FA4A4] hover:underline">Halaman Depan</a><span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.1</span> &bull; Frontend v3.6.0</span></span>
+      <span class="flex items-center gap-3 flex-wrap justify-center sm:justify-end"><a href="../" class="font-semibold text-[#0FA4A4] hover:underline">Halaman Depan</a><span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.1</span> &bull; Frontend v3.7.0</span></span>
     </footer>
   </div>
 
@@ -1121,6 +1179,13 @@
 
       <div class="p-6 space-y-5 max-h-[72vh] overflow-y-auto">
         <div id="modalQcAlert" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1"></div>
+
+        <div id="modalChecklistAging" class="hidden p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-slate-700 space-y-1"></div>
+        <div id="modalSumberVerifikasi" class="hidden p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] text-xs text-slate-700"></div>
+        <div id="modalRiwayatWrap" class="hidden p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E6ECF2] text-xs text-slate-700 space-y-1.5">
+          <p class="font-bold text-[#10203A]">Riwayat perubahan (Log Aktivitas, khusus admin)</p>
+          <div id="modalRiwayatList" class="space-y-1"></div>
+        </div>
 
         <div id="modalRelatedContainer" class="hidden p-3.5 rounded-xl bg-[#EDFBFB] border border-[#CBEFEE]">
           <p class="text-[11px] font-bold uppercase tracking-wider text-[#0B6F78] mb-1.5 flex items-center gap-1.5">
@@ -1214,6 +1279,23 @@
         </div>
 
         <div id="caseFormDynamicFields" class="space-y-5"></div>
+
+        <div class="p-4 rounded-xl bg-[#EDFBFB] border border-[#CBEFEE] space-y-3">
+          <p class="text-xs font-bold text-[#10203A]">Sumber Verifikasi Perubahan</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="cfSumberVerifikasi" class="block text-[11px] font-semibold text-slate-600 mb-1">Sumber verifikasi *</label>
+              <select id="cfSumberVerifikasi" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">
+                <option value="">— Pilih sumber verifikasi —</option>
+              </select>
+            </div>
+            <div>
+              <label for="cfCatatanPerubahan" class="block text-[11px] font-semibold text-slate-600 mb-1">Catatan perubahan (opsional)</label>
+              <input id="cfCatatanPerubahan" type="text" placeholder="Mis. sesuai akta tanggal …" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            </div>
+          </div>
+          <p id="cfSumberInfo" class="text-[11px] text-slate-600 leading-relaxed">Wajib dipilih untuk baris baru dan untuk perubahan status/tanggal penting. Sumber diteruskan bersama permintaan simpan dan dicatat sebagai ringkasan perubahan lokal di browser ini; backend saat ini belum tentu menyimpannya permanen ke audit log.</p>
+        </div>
       </div>
 
       <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-end gap-2 shrink-0">
@@ -1239,6 +1321,17 @@
         </div>
         <h3 id="deleteModalTitle" class="text-base font-bold text-[#10203A]">Hapus Data Perkara?</h3>
         <p id="deleteModalText" class="text-xs text-slate-600 leading-relaxed"></p>
+        <div>
+          <label for="deleteSumberVerifikasi" class="block text-[11px] font-semibold text-slate-600 mb-1">Sumber verifikasi hapus *</label>
+          <select id="deleteSumberVerifikasi" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#F05A4A]/30 focus:border-[#F05A4A]">
+            <option value="">— Pilih sumber verifikasi —</option>
+          </select>
+        </div>
+        <div>
+          <label for="deleteAlasan" class="block text-[11px] font-semibold text-slate-600 mb-1">Alasan hapus *</label>
+          <input id="deleteAlasan" type="text" placeholder="Mis. baris duplikat, salah input tahapan…" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#F05A4A]/30 focus:border-[#F05A4A]" />
+        </div>
+        <p class="text-[11px] text-slate-500 leading-relaxed">Sumber dan alasan diteruskan bersama permintaan hapus dan dicatat sebagai ringkasan lokal di browser ini; backend saat ini belum tentu menyimpannya permanen ke audit log.</p>
       </div>
       <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-end gap-2">
         <button id="btnCancelDelete" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer">Batal</button>
@@ -1295,13 +1388,29 @@
             </span>
           </label>
         </div>
+        <div id="importDiffBox" class="hidden p-4 rounded-xl bg-white border border-[#E6ECF2] space-y-2.5"></div>
+        <div id="importSnapshotBox" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+          <p class="text-xs font-bold text-amber-900">Pembatalan batch &amp; snapshot pra-impor</p>
+          <p class="text-[11px] text-amber-900 leading-relaxed">Belum ada data yang ditulis sebelum Anda menekan Simpan ke Google Sheets; tombol Batalkan Impor (Belum Ditulis) membatalkan impor ini sepenuhnya. Backend belum menyediakan undo batch, jadi snapshot pra-impor yang sesuai diff final wajib diunduh sebelum sinkronisasi untuk pemulihan manual bila hasil impor keliru. Snapshot menyertakan baris tanpa tahun buku pada tahapan terdeteksi, ditandai khusus di dalam file.</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnUnduhSnapshotImpor" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 cursor-pointer">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Unduh Snapshot Pra-Impor (JSON)</span>
+            </button>
+            <label class="inline-flex items-start gap-2 text-[11px] font-medium text-amber-900 cursor-pointer">
+              <input id="importKonfirmasiSnapshot" type="checkbox" class="mt-0.5 accent-[#0FA4A4]" />
+              <span>Saya sudah memeriksa diff final di atas dan mengunduh snapshot pra-impor yang sesuai diff tersebut.</span>
+            </label>
+            <p id="importSnapshotStatus" class="text-[11px] font-semibold text-amber-900"></p>
+          </div>
+        </div>
         <p id="importAuthHint" class="hidden text-xs text-slate-500 bg-[#F4F7FA] rounded-xl p-3">
           Anda dapat menerapkan file ini sebagai <strong>Pratinjau Lokal</strong> sekarang. Untuk menyimpan ke <strong>Google Sheets</strong>, hubungkan URL API dan masuk sebagai <strong>Admin</strong> terlebih dahulu.
         </p>
       </div>
 
       <div class="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E6ECF2] flex items-center justify-end gap-2 flex-wrap shrink-0">
-        <button id="btnCancelImport" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer">Batal</button>
+        <button id="btnCancelImport" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 cursor-pointer">Batalkan Impor (Belum Ditulis)</button>
         <button id="btnApplyPreview" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0B1F3A] hover:bg-[#132B4C] text-white cursor-pointer">Terapkan Pratinjau Lokal</button>
         <button id="btnSyncToSheets" type="button" class="hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer">
           <i data-lucide="cloud-upload" class="w-4 h-4"></i>
@@ -1914,11 +2023,11 @@
   </div>
 
   <!-- Scripts -->
-  <script defer src="js/config.js?v=3.6.0"></script>
-  <script defer src="js/api.js?v=3.6.0"></script>
-  <script defer src="js/sistem.js?v=3.6.0"></script>
-  <script defer src="js/excel-parser.js?v=3.6.0"></script>
-  <script defer src="js/analytics.js?v=3.6.0"></script>
-  <script defer src="js/app.js?v=3.6.0"></script>
+  <script defer src="js/config.js?v=3.7.0"></script>
+  <script defer src="js/api.js?v=3.7.0"></script>
+  <script defer src="js/sistem.js?v=3.7.0"></script>
+  <script defer src="js/excel-parser.js?v=3.7.0"></script>
+  <script defer src="js/analytics.js?v=3.7.0"></script>
+  <script defer src="js/app.js?v=3.7.0"></script>
 </body>
 </html>
