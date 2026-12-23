@@ -255,11 +255,10 @@ h2{font-size:clamp(1.9rem,3.8vw,2.7rem); line-height:1.2; letter-spacing:-.015em
 .cta h2{color:#fff; margin-bottom:10px}
 .cta p{margin:0; color:#c7d6ee}
 .cta .btn{position:relative; z-index:1; flex:0 0 auto}
-.cta .url{margin:14px 0 0; font-size:.9rem; color:#93a6c2; word-break:break-all}
 
 /* footer */
 footer{background:var(--navy); color:#aebdd4; padding:64px 0 0}
-.footer-grid{display:grid; grid-template-columns:1.5fr 1fr 1fr 1.2fr; gap:40px; padding-bottom:46px}
+.footer-grid{display:grid; grid-template-columns:1.5fr 1fr 1fr; gap:40px; padding-bottom:46px}
 footer .brand-name{color:#fff}
 footer .brand-sub{color:#8fa5c0}
 .footer-desc{margin:18px 0 0; font-size:.94rem; max-width:26em}
@@ -271,8 +270,6 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
 .footer-bottom{border-top:1px solid rgba(255,255,255,.14);
   padding:22px 0 calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; font-size:.88rem}
-.footer-bottom a{color:var(--orange-2); font-weight:700; text-decoration:none}
-.footer-bottom a:hover{text-decoration:underline}
 
 @media (max-width:1020px){
   .hero-grid{grid-template-columns:minmax(0,1fr); gap:64px; padding:52px 0 76px}
@@ -293,7 +290,6 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
   .sec-kicker::before,.sec-kicker::after{width:18px}
   /* navigasi satu baris: merek menyusut, tombol tetap utuh */
   .strip{font-size:.76rem}
-  .strip .strip-right{display:none}
   .topbar .wrap{flex-wrap:nowrap; gap:10px; padding:11px 0}
   .brand{gap:9px; flex:1 1 auto}
   .brand-mark{width:38px; height:38px; border-radius:11px}
@@ -364,10 +360,6 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
     <span>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.3-7-11a7 7 0 0 1 14 0c0 5.7-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
       Pengadilan Tata Usaha Negara Palembang
-    </span>
-    <span class="strip-right">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z"/></svg>
-      Dasbor resmi:&nbsp;<a href="dasbor/">kertas-kerja-prk.vercel.app/dasbor/</a>
     </span>
   </div>
 </div>
@@ -551,9 +543,6 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
           <li><span class="tick" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></svg></span>Kelengkapan berkas diperiksa melalui Audit &amp; QC</li>
           <li><span class="tick" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></svg></span>Pengelolaan data terjaga dengan log khusus admin</li>
         </ul>
-        <a class="btn btn-orange" href="dasbor/">Buka Dasbor
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-        </a>
       </div>
 
       <div class="about-facts">
@@ -573,7 +562,7 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
           <h2 id="tahapan-judul">Jelajahi <span class="orange">Tahapannya</span></h2>
           <p>Pilih kartu tahapan untuk melihat keterangan singkatnya. Di dalam dasbor, setiap tahapan ditampilkan sebagai daftar kertas kerja tersendiri.</p>
         </div>
-        <a class="btn btn-white" href="dasbor/">Lihat di Dasbor
+        <a class="btn btn-white" href="#cara">Cara Menggunakan
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </a>
       </div>
@@ -743,33 +732,9 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
           <li><a href="#tahapan">EK — Eksekusi</a></li>
         </ul>
       </div>
-      <div>
-        <h3>Dasbor Resmi</h3>
-        <ul>
-          <li>
-            <a href="dasbor/">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3Z"/></svg>
-              kertas-kerja-prk.vercel.app/dasbor/
-            </a>
-          </li>
-          <li>
-            <span>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.3-7-11a7 7 0 0 1 14 0c0 5.7-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
-              Pengadilan Tata Usaha Negara Palembang
-            </span>
-          </li>
-          <li>
-            <span>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-              Log aktivitas khusus admin
-            </span>
-          </li>
-        </ul>
-      </div>
     </div>
     <div class="footer-bottom">
       <span>© 2026 Kertas Kerja Perkara — PTUN Palembang</span>
-      <a href="dasbor/">Buka Dasbor →</a>
     </div>
   </div>
 </footer>
