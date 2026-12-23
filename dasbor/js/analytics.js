@@ -57,6 +57,16 @@
     return s !== '' && s !== '-';
   }
 
+  // SYS-04: Eksekusi hanya selesai bila status akhir eksplisit istilah
+  // selesai terkontrol; tanggal penetapan saja tidak cukup. Logika satu
+  // pintu di sistem.js (window.Sistem); fallback status tersimpan.
+  function apakahSelesai(c) {
+    if (window.Sistem && typeof window.Sistem.apakahSelesaiEfektif === 'function') {
+      return window.Sistem.apakahSelesaiEfektif(c);
+    }
+    return !!c && c.status === 'Putus / Selesai';
+  }
+
   // Normalisasi nama pemohon: huruf kecil, tanda baca tepi dibuang, pemohon
   // majemuk "A / B" dibandingkan sebagai himpunan (urutan tidak penting).
   function normalizePemohon(val) {
@@ -288,7 +298,7 @@
 
   function computeMetrics(cases, trendYear) {
     var total = cases.length;
-    var selesai = cases.filter(function (c) { return c.status === 'Putus / Selesai'; }).length;
+    var selesai = cases.filter(apakahSelesai).length;
     var proses = total - selesai;
 
     var allDurKirim = [];
@@ -298,7 +308,7 @@
     STAGES.forEach(function (st) {
       var items = cases.filter(function (c) { return c.stage === st; });
       var stTotal = items.length;
-      var stSelesai = items.filter(function (c) { return c.status === 'Putus / Selesai'; }).length;
+      var stSelesai = items.filter(apakahSelesai).length;
       var stProses = stTotal - stSelesai;
 
       var durKirimList = items.map(function (c) { return diffDays(c.daftar, c.kirim); }).filter(function (v) { return v !== null; });
@@ -540,7 +550,7 @@
     if (dYear === null || dYear >= y) return false;
     var pYear = getDateYear(c.putus);
     if (pYear !== null) return pYear >= y;
-    return c.status !== 'Putus / Selesai';
+    return !apakahSelesai(c);
   }
 
   /**

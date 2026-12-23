@@ -476,7 +476,13 @@
           var kirimE = parseTanggalTeks(getCell(row, col.tglPenetapan));
           var suratE = parseTanggalTeks(getCell(row, col.tglSuratPresiden));
           var statusAsliE = getCell(row, col.statusAsli);
-          var isDoneE = statusAsliE.toLowerCase().indexOf('selesai') !== -1 || isValidIso(kirimE);
+          // SYS-04: tanggal penetapan saja TIDAK membuat Eksekusi selesai.
+          // Selesai hanya bila status akhir eksplisit istilah selesai
+          // terkontrol (window.Sistem dari sistem.js).
+          var turunanE = window.Sistem
+            ? window.Sistem.turunkanEksekusi(statusAsliE, kirimE, daftarE)
+            : { status: 'Dalam Proses', tahap: statusAsliE || 'Dalam Proses', selesai: false };
+          var isDoneE = turunanE.selesai;
           item = {
             id: caseId,
             no: noVal,
@@ -488,7 +494,7 @@
             noUpaya: isValidIso(suratE) ? 'Surat Presiden/DPR: ' + suratE : '-',
             putus: isDoneE ? kirimE : '-',
             status: isDoneE ? 'Putus / Selesai' : 'Dalam Proses',
-            tahap: statusAsliE || (isDoneE ? 'Selesai' : 'Dalam Proses'),
+            tahap: turunanE.tahap,
             detail: {
               jenisPerkara: jenisE,
               tglSkBht: getCell(row, col.tglSkBht),

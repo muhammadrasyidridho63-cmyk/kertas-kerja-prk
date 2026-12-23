@@ -61,7 +61,7 @@
 
   <!-- SheetJS tidak dimuat di awal. excel-parser.js memuatnya malas hanya saat impor Excel. -->
 
-  <link rel="stylesheet" href="css/style.css?v=3.5.4" />
+  <link rel="stylesheet" href="css/style.css?v=3.6.0" />
 </head>
 <body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
@@ -174,6 +174,13 @@
           <span class="flex items-center gap-2.5 min-w-0">
             <i data-lucide="history" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Log Aktivitas</span>
+          </span>
+        </button>
+
+        <button type="button" data-nav-view="pencocokan" id="btnNavPencocokan" class="nav-item hidden" title="Cocokkan ekspor TK1/SIPP dengan dasbor (khusus admin, hanya baca)">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <i data-lucide="list-checks" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Pencocokan TK1</span>
           </span>
         </button>
 
@@ -1016,6 +1023,66 @@
         </div>
       </div>
 
+      <!-- =============================================================== -->
+      <!-- VIEW 5: PENCOCOKAN TK1/SIPP (SYS-01, KHUSUS ADMIN, READ-ONLY)   -->
+      <!-- =============================================================== -->
+      <div id="view-pencocokan" class="hidden space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h1 class="text-xl font-extrabold text-[#10203A]">Pencocokan TK1/SIPP</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Unggah ekspor Excel TK1 format <code>cetak_form</code> untuk dicocokkan dengan data dasbor yang sedang dimuat. Pratinjau hanya-baca: tidak ada data yang ditulis, dan nama para pihak tidak ditampilkan maupun diekspor.</p>
+          </div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#EDFBFB] text-[#0B6F78] border border-[#BFECEC] self-start">Khusus Admin &bull; Read-Only</span>
+        </div>
+
+        <div class="crm-card p-5 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+            <label for="tk1Upload" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#0FA4A4] hover:bg-[#0D8A91] text-white cursor-pointer self-start">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>Unggah Excel TK1 (.xlsx)</span>
+            </label>
+            <input id="tk1Upload" type="file" accept=".xlsx,.xls" class="hidden" />
+            <p id="tk1FileInfo" class="text-xs text-slate-500">Belum ada file TK1 dipilih. Pencocokan memakai <span id="tk1DasborInfo">data dasbor yang sedang dimuat</span>.</p>
+          </div>
+          <p id="tk1Error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700"></p>
+          <div id="tk1Ringkasan" class="hidden grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3"></div>
+        </div>
+
+        <div id="tk1HasilWrap" class="hidden crm-card overflow-hidden">
+          <div class="p-4 flex flex-col md:flex-row md:items-center gap-3 border-b border-[#E6ECF2]">
+            <select id="tk1FilterKategori" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">
+              <option value="ALL">Semua kategori</option>
+            </select>
+            <input id="tk1CariNomor" type="text" placeholder="Cari nomor perkara…" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            <button id="btnTk1ExportCsv" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-[#10203A] border border-[#E6ECF2] cursor-pointer self-start">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Ekspor CSV Hasil</span>
+            </button>
+          </div>
+          <p id="tk1TabelInfo" class="px-4 pt-3 text-[11px] text-slate-500"></p>
+          <div class="overflow-x-auto table-scroll-wrapper">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead class="bg-[#F8FAFC] border-b border-[#E6ECF2] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th class="py-3 px-4">Nomor Perkara</th>
+                  <th class="py-3 px-3">TK1: Tahapan / Status</th>
+                  <th class="py-3 px-3">Kategori</th>
+                  <th class="py-3 px-3">Dasbor: Tahapan Terakhir / Status Asli</th>
+                  <th class="py-3 px-4">Catatan</th>
+                </tr>
+              </thead>
+              <tbody id="tk1Tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tk1DasborLuarWrap" class="hidden crm-card p-5 space-y-2">
+          <h2 class="text-sm font-bold text-[#10203A]">Nomor Dasbor di Luar TK1</h2>
+          <p class="text-[11px] text-slate-500">Nomor berikut ada di dasbor tetapi tidak ditemukan persis pada file TK1 (perkara tahun lama dan/atau KI pada data contoh).</p>
+          <ul id="tk1DasborLuarList" class="text-xs text-slate-600 space-y-1"></ul>
+        </div>
+      </div>
+
     </main>
 
     <!-- FOOTER RINGKAS -->
@@ -1027,7 +1094,7 @@
           <i data-lucide="external-link" class="w-3 h-3"></i>
         </a>
       </div>
-      <span class="flex items-center gap-3 flex-wrap justify-center sm:justify-end"><a href="../" class="font-semibold text-[#0FA4A4] hover:underline">Halaman Depan</a><span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.1</span> &bull; Frontend v3.5.4</span></span>
+      <span class="flex items-center gap-3 flex-wrap justify-center sm:justify-end"><a href="../" class="font-semibold text-[#0FA4A4] hover:underline">Halaman Depan</a><span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.1</span> &bull; Frontend v3.6.0</span></span>
     </footer>
   </div>
 
@@ -1142,6 +1209,7 @@
           <div>
             <label for="cfNoPerkara" class="block text-xs font-semibold text-slate-700 mb-1">Nomor Perkara *</label>
             <input id="cfNoPerkara" type="text" required placeholder="Contoh: XXX/G/TAHUN/PTUN.PLG" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]" />
+            <p id="cfNoPerkaraHint" class="hidden text-[11px] text-amber-700 mt-1 leading-relaxed"></p>
           </div>
         </div>
 
@@ -1846,10 +1914,11 @@
   </div>
 
   <!-- Scripts -->
-  <script defer src="js/config.js?v=3.5.4"></script>
-  <script defer src="js/api.js?v=3.5.4"></script>
-  <script defer src="js/excel-parser.js?v=3.5.4"></script>
-  <script defer src="js/analytics.js?v=3.5.4"></script>
-  <script defer src="js/app.js?v=3.5.4"></script>
+  <script defer src="js/config.js?v=3.6.0"></script>
+  <script defer src="js/api.js?v=3.6.0"></script>
+  <script defer src="js/sistem.js?v=3.6.0"></script>
+  <script defer src="js/excel-parser.js?v=3.6.0"></script>
+  <script defer src="js/analytics.js?v=3.6.0"></script>
+  <script defer src="js/app.js?v=3.6.0"></script>
 </body>
 </html>

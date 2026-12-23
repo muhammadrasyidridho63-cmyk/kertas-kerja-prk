@@ -167,7 +167,7 @@
           { key: 'tglPenetapanMedia', label: 'Tgl Penetapan Pengumuman Media', type: 'text', placeholder: 'YYYY-MM-DD atau -' },
           { key: 'tglPengumumanMedia', label: 'Tgl Pengumuman Media Massa', type: 'text', placeholder: 'YYYY-MM-DD atau -' },
           { key: 'tglSuratPresidenDpr', label: 'Tgl Surat Ketua ke Presiden/DPR', type: 'text', placeholder: 'YYYY-MM-DD atau -' },
-          { key: 'statusAsli', label: 'Keterangan / Status Akhir', type: 'text', placeholder: 'Selesai / Dalam Proses' },
+          { key: 'statusAsli', label: 'Status Akhir Eksekusi (Selesai hanya bila eksplisit)', type: 'text', placeholder: 'Selesai / Dalam Proses' },
         ],
       },
     ],
@@ -229,6 +229,10 @@
   var deletingCase = null;
   var pendingImportResult = null;
   var pendingImportFileName = '';
+  var peringatanImporSistem = []; // SYS-02/03: peringatan impor menunggu konfirmasi
+  var hasilPencocokanTk1 = null; // SYS-01: hasil pencocokan TK1 (read-only)
+  var recordsTk1Terakhir = null; // SYS-01: record TK1 untuk hitung ulang saat data berubah
+  var konfirmasiFormPerkara = null; // SYS-02: pilihan nomor yang sudah dikonfirmasi admin
 
   var chartMiniMonthly = null;
   var chartDoughnut = null;
@@ -342,6 +346,15 @@
 
   function isAdmin() {
     return !!(window.API.getToken() && window.API.getUser());
+  }
+
+  // SYS-04: selaraskan status Eksekusi baris masuk (backend/impor/pratinjau)
+  // tanpa mengubah data sumber. Penetapan saja tidak otomatis selesai.
+  function normalisasiKasusMasuk(cases) {
+    if (window.Sistem && typeof window.Sistem.terapkanAturanEksekusi === 'function') {
+      return window.Sistem.terapkanAturanEksekusi(cases || []);
+    }
+    return cases || [];
   }
 
   // Gerbang P0: aksi admin tidak boleh jalan di Mode Publik.
@@ -673,12 +686,17 @@
   }
 
   function switchView(viewName, stageOpt) {
+    // SYS-01: Pencocokan TK1 khusus admin; publik tidak bisa membuka view
+    // ini walaupun memanggil navigasinya secara paksa.
+    if (viewName === 'pencocokan' && !requireAdmin('membuka Pencocokan TK1')) {
+      viewName = 'dashboard';
+    }
     activeView = viewName;
     if (viewName === 'cases' && stageOpt !== undefined) {
       activeStageFilter = stageOpt;
     }
 
-    ['dashboard', 'cases', 'carryover', 'qc', 'audit'].forEach(function (v) {
+    ['dashboard', 'cases', 'carryover', 'qc', 'audit', 'pencocokan'].forEach(function (v) {
       var el = document.getElementById('view-' + v);
       if (el) el.classList.toggle('hidden', v !== viewName);
     });
@@ -710,6 +728,8 @@
       renderQcWorkspace();
     } else if (viewName === 'audit') {
       renderAuditWorkspace();
+    } else if (viewName === 'pencocokan') {
+      renderPencocokanTk1();
     }
 
     closeMobileSidebar();
@@ -865,7 +885,7 @@
     document.getElementById('btnAddCaseTable').classList.toggle('hidden', !logged);
     document.getElementById('thAdminActions').classList.toggle('hidden', !logged);
     // P0: pengaturan, ekspor, dan impor hanya tampil untuk admin.
-    ['btnNavSettings', 'btnSidebarPromo', 'qaExportCsv', 'btnExportCsv', 'qaImportExcel'].forEach(function (id) {
+    ['btnNavSettings', 'btnSidebarPromo', 'qaExportCsv', 'btnExportCsv', 'qaImportExcel', 'btnNavPencocokan'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.classList.toggle('hidden', !logged);
     });
@@ -882,6 +902,13 @@
     perbaruiBannerWajibGantiSandi();
     if (activeView === 'cases') renderTable();
     if (activeView === 'audit') renderAuditWorkspace();
+    // SYS-01: tidak login -> hasil pencocokan selalu dibersihkan; bila
+    // sedang berada di view Pencocokan TK1, kembali ke dasbor.
+    if (!logged) {
+      hasilPencocokanTk1 = null;
+      recordsTk1Terakhir = null;
+      if (activeView === 'pencocokan') switchView('dashboard');
+    }
   }
 
   // =========================================================================
@@ -944,7 +971,7 @@
         if (!data || !Array.isArray(data.cases)) {
           throw new Error('Respons backend tidak berisi daftar perkara yang valid.');
         }
-        allCases = data.cases;
+        allCases = normalisasiKasusMasuk(data.cases);
         syncServerArchiveMeta(data);
         if (o.resetOverride) isPreviewOverride = false;
         lastSyncText = data.lastSync || '';
@@ -2036,6 +2063,183 @@
   // =========================================================================
   // MODAL 1: DETAIL TIMELINE LENGKAP
   // =========================================================================
+  // =========================================================================
+  // SYS-01: PENCOCOKAN TK1/SIPP (KHUSUS ADMIN, READ-ONLY)
+  // Mengunggah ekspor cetak_form, memparse di browser, lalu mencocokkan
+  // terhadap allCases yang sedang dimuat. Tidak ada panggilan API tulis
+  // dan nama para pihak tidak disimpan/ditampilkan/diekspor.
+  // =========================================================================
+  function handleTk1FileChange(e) {
+    var input = e.target;
+    if (!requireAdmin('memakai Pencocokan TK1')) { input.value = ''; return; }
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var errBox = document.getElementById('tk1Error');
+    errBox.classList.add('hidden');
+    window.ExcelParser.ensureSheetJSLoaded()
+      .then(function () {
+        var reader = new FileReader();
+        reader.onerror = function () {
+          errBox.textContent = 'Gagal membaca file TK1 dari perangkat.';
+          errBox.classList.remove('hidden');
+          input.value = '';
+        };
+        reader.onload = function (ev) {
+          try {
+            var wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array', cellDates: false });
+            var namaSheet = wb.SheetNames.indexOf('cetak_form') !== -1 ? 'cetak_form' : wb.SheetNames[0];
+            var rows = XLSX.utils.sheet_to_json(wb.Sheets[namaSheet], { header: 1, defval: '', raw: true });
+            var records = window.Sistem.parseTk1Rows(rows);
+            if (records.length === 0) throw new Error('Tidak ada perkara logis terbaca dari file TK1.');
+            recordsTk1Terakhir = records;
+            hasilPencocokanTk1 = window.Sistem.cocokkanTk1(records, allCases);
+            document.getElementById('tk1FileInfo').textContent =
+              file.name + ' • sheet ' + namaSheet + ' • ' + records.length +
+              ' perkara TK1 dicocokkan dengan ' + allCases.length + ' baris tahapan dasbor yang sedang dimuat.';
+            renderPencocokanTk1();
+            showToast('Pencocokan TK1 selesai: ' + hasilPencocokanTk1.ringkasan.cocokTahapanTerakhir +
+              ' cocok tahapan terakhir dari ' + records.length + ' perkara TK1.', 'success');
+          } catch (err) {
+            hasilPencocokanTk1 = null;
+            recordsTk1Terakhir = null;
+            errBox.textContent = 'Gagal memproses file TK1: ' + err.message;
+            errBox.classList.remove('hidden');
+            renderPencocokanTk1();
+          } finally {
+            input.value = '';
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      })
+      .catch(function (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+        input.value = '';
+      });
+  }
+
+  function renderPencocokanTk1() {
+    if (!isAdmin()) return;
+    if (recordsTk1Terakhir && window.Sistem) {
+      hasilPencocokanTk1 = window.Sistem.cocokkanTk1(recordsTk1Terakhir, allCases);
+    }
+    var info = document.getElementById('tk1DasborInfo');
+    if (info) info.textContent = allCases.length + ' baris tahapan dasbor yang sedang dimuat';
+    var ringkasanEl = document.getElementById('tk1Ringkasan');
+    var hasilWrap = document.getElementById('tk1HasilWrap');
+    var luarWrap = document.getElementById('tk1DasborLuarWrap');
+    if (!hasilPencocokanTk1) {
+      ringkasanEl.classList.add('hidden');
+      hasilWrap.classList.add('hidden');
+      luarWrap.classList.add('hidden');
+      return;
+    }
+    var r = hasilPencocokanTk1.ringkasan;
+    var kartu = [
+      ['Perkara TK1', r.totalTk1],
+      ['Cocok Tahapan Terakhir', r.cocokTahapanTerakhir],
+      ['Status Rinci Selaras', r.statusSelaras],
+      ['Status Rinci Perlu Dicek', r.statusPerluDicek],
+      ['Arsip Pra-2025', r.arsipPra2025],
+      ['Belum Ada di Dasbor', r.belumAdaDiDasbor],
+      ['Di Luar Cakupan Dasbor', r.diLuarCakupan],
+      ['Nomor Dasbor di Luar TK1', r.nomorDasborDiLuarTk1],
+      ['Varian TF/PU/KI', r.varianTf],
+    ];
+    if (r.dasborLebihLanjut) kartu.push(['Dasbor Lebih Lanjut', r.dasborLebihLanjut]);
+    if (r.dasborBelumNaik) kartu.push(['Dasbor Belum Naik Tahapan', r.dasborBelumNaik]);
+    if (r.bedaJalur) kartu.push(['Beda Jalur Tahapan', r.bedaJalur]);
+    if (r.adaRiwayat) kartu.push(['Ada Riwayat di Dasbor', r.adaRiwayat]);
+    ringkasanEl.innerHTML = kartu.map(function (k) {
+      return '<div class="p-3 rounded-xl border border-[#E6ECF2] bg-white">' +
+        '<p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">' + escapeHtml(k[0]) + '</p>' +
+        '<p class="text-xl font-extrabold text-[#10203A] mt-1 tabular-nums">' + k[1] + '</p></div>';
+    }).join('');
+    ringkasanEl.classList.remove('hidden');
+
+    var filter = document.getElementById('tk1FilterKategori');
+    var nilaiFilter = filter.value || 'ALL';
+    var kategoriAda = {};
+    hasilPencocokanTk1.hasil.forEach(function (h) {
+      kategoriAda[h.kategori] = true;
+      if (h.substatus) kategoriAda[h.substatus] = true;
+    });
+    filter.innerHTML = '<option value="ALL">Semua kategori</option>' +
+      Object.keys(kategoriAda).sort().map(function (k) {
+        return '<option value="' + escapeHtml(k) + '">' + escapeHtml(k) + '</option>';
+      }).join('');
+    filter.value = kategoriAda[nilaiFilter] ? nilaiFilter : 'ALL';
+
+    hasilWrap.classList.remove('hidden');
+    renderTabelTk1();
+
+    var luar = hasilPencocokanTk1.dasborDiLuarTk1;
+    document.getElementById('tk1DasborLuarList').innerHTML = luar.length
+      ? luar.map(function (d) {
+          return '<li><strong class="text-[#10203A]">' + escapeHtml(d.nomorPerkara) + '</strong> — ' +
+            escapeHtml(d.tahapanTerakhirDasbor) + ' • ' + escapeHtml(d.statusAsliTerakhirDasbor || '-') +
+            ' • ' + d.jumlahBarisDasbor + ' baris tahapan</li>';
+        }).join('')
+      : '<li>Tidak ada. Semua nomor dasbor ditemukan pada file TK1.</li>';
+    luarWrap.classList.remove('hidden');
+    refreshIcons();
+  }
+
+  function renderTabelTk1() {
+    if (!hasilPencocokanTk1) return;
+    var kategori = document.getElementById('tk1FilterKategori').value;
+    var cari = window.Sistem.kunciNomor(document.getElementById('tk1CariNomor').value);
+    var daftar = hasilPencocokanTk1.hasil.filter(function (h) {
+      var cocokKategori = kategori === 'ALL' || h.kategori === kategori || h.substatus === kategori;
+      var cocokCari = !cari || window.Sistem.kunciNomor(h.nomorPerkara).indexOf(cari) !== -1;
+      return cocokKategori && cocokCari;
+    });
+    document.getElementById('tk1TabelInfo').textContent =
+      'Menampilkan ' + daftar.length + ' dari ' + hasilPencocokanTk1.hasil.length + ' perkara TK1.';
+    document.getElementById('tk1Tbody').innerHTML = daftar.length
+      ? daftar.map(function (h) {
+          var sub = h.substatus
+            ? '<br><span class="inline-flex mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold ' +
+              (h.substatus === window.Sistem.SUBSTATUS.SELARAS
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border border-amber-200') + '">' + escapeHtml(h.substatus) + '</span>'
+            : '';
+          var varian = h.varianTf && h.varianTf.length
+            ? '<br><span class="text-[11px] font-semibold text-rose-600">Varian TF/PU/KI di dasbor: ' +
+              escapeHtml(h.varianTf.join(', ')) + '</span>'
+            : '';
+          return '<tr class="hover:bg-slate-50">' +
+            '<td class="py-2.5 px-4 font-semibold text-[#10203A] whitespace-nowrap">' + escapeHtml(h.nomorPerkara) +
+              '<br><span class="text-[11px] font-normal text-slate-500">Register ' + escapeHtml(h.tglRegister || '-') + '</span></td>' +
+            '<td class="py-2.5 px-3">' + escapeHtml(h.tahapanTk1 || '-') +
+              '<br><span class="text-[11px] text-slate-500">' + escapeHtml(h.statusTk1 || '-') + '</span></td>' +
+            '<td class="py-2.5 px-3 font-semibold">' + escapeHtml(h.kategori) + sub + '</td>' +
+            '<td class="py-2.5 px-3">' + escapeHtml(h.tahapanTerakhirDasbor || '—') +
+              '<br><span class="text-[11px] text-slate-500">' +
+              escapeHtml(h.statusAsliTahapanSama || h.statusAsliTerakhirDasbor || '-') + '</span></td>' +
+            '<td class="py-2.5 px-4 text-slate-600">' + escapeHtml(h.catatan) + varian + '</td></tr>';
+        }).join('')
+      : '<tr><td colspan="5" class="py-6 px-4 text-center text-slate-500">Tidak ada hasil untuk filter/pencarian ini.</td></tr>';
+  }
+
+  function exportCsvPencocokanTk1() {
+    if (!requireAdmin('mengekspor hasil Pencocokan TK1')) return;
+    if (!hasilPencocokanTk1) {
+      showToast('Unggah file TK1 terlebih dahulu sebelum ekspor CSV.', 'warning');
+      return;
+    }
+    var csv = window.Sistem.buatCsvPencocokan(hasilPencocokanTk1);
+    var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'hasil-pencocokan-tk1.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
   function buildFullTimelineSteps(c) {
     var d = c.detail || {};
     var fmt = function (val) {
@@ -2242,6 +2446,26 @@
       var fieldsHtml = sec.fields.map(function (f) {
         var val = d[f.key] !== undefined && d[f.key] !== null ? String(d[f.key]) : '';
         var spanCls = f.full ? 'sm:col-span-2' : '';
+        if (f.key === 'statusAsli' && window.Sistem) {
+          // SYS-03: pilihan terkontrol; nilai lama di luar daftar tetap
+          // tampil sebagai opsi "(nilai lama)" terpilih agar tidak hilang.
+          var opsi = window.Sistem.opsiStatus(stage, val);
+          var alias = window.Sistem.normalisasiStatus(val);
+          var catatanAlias = (val && alias !== val)
+            ? '<p class="text-[11px] text-amber-700 mt-1">Nilai lama ini dipetakan sebagai &quot;' +
+              escapeHtml(alias) + '&quot; untuk pencocokan TK1. Data lama tidak diubah otomatis; ' +
+              'pilih status terkontrol bila ingin menyelaraskannya.</p>'
+            : '';
+          return '<div class="' + spanCls + '">' +
+            '<label class="block text-[11px] font-semibold text-slate-600 mb-1">' + escapeHtml(f.label) + '</label>' +
+            '<select data-detail-key="statusAsli" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-[#0FA4A4]/30 focus:border-[#0FA4A4]">' +
+            '<option value=""' + (val ? '' : ' selected') + '>— Otomatis dari tanggal —</option>' +
+            opsi.map(function (o) {
+              return '<option value="' + escapeHtml(o.nilai) + '"' + (o.terpilih ? ' selected' : '') + '>' +
+                escapeHtml(o.label) + '</option>';
+            }).join('') +
+            '</select>' + catatanAlias + '</div>';
+        }
         if (f.type === 'textarea') {
           return '<div class="' + spanCls + '">' +
             '<label class="block text-[11px] font-semibold text-slate-600 mb-1">' + escapeHtml(f.label) + '</label>' +
@@ -2260,8 +2484,33 @@
     }).join('');
   }
 
+  function perbaruiPetunjukNomor() {
+    var hint = document.getElementById('cfNoPerkaraHint');
+    var input = document.getElementById('cfNoPerkara');
+    if (!hint || !input || !window.Sistem) return;
+    var nilai = input.value.trim();
+    var usulan = window.Sistem.usulanNormalisasiNomor(nilai);
+    var pesan = [];
+    if (nilai && usulan && usulan !== nilai &&
+        !(editingCase && nilai === editingCase.noPerkara)) {
+      pesan.push('Usulan normalisasi: ' + usulan + ' (diminta konfirmasi saat simpan; nomor resmi tidak diubah diam-diam).');
+    }
+    if (nilai) {
+      var varian = window.Sistem.cariVarianTf(nilai, allCases).filter(function (c) {
+        return !editingCase || c.id !== editingCase.id;
+      });
+      if (varian.length) {
+        pesan.push('Peringatan varian TF/PU/KI: nomor mirip "' + varian[0].noPerkara +
+          '" sudah ada di dasbor dan hanya berbeda unsur TF/PU/KI.');
+      }
+    }
+    hint.textContent = pesan.join(' ');
+    hint.classList.toggle('hidden', pesan.length === 0);
+  }
+
   function openCaseForm(caseToEdit) {
     editingCase = caseToEdit || null;
+    konfirmasiFormPerkara = null;
     document.getElementById('caseFormError').classList.add('hidden');
     var stageSel = document.getElementById('cfStage');
 
@@ -2285,6 +2534,7 @@
       renderDynamicFormFields(defStage, {});
     }
 
+    perbaruiPetunjukNomor();
     bukaModal('caseFormModal');
     refreshIcons();
   }
@@ -2322,7 +2572,16 @@
       putus = parseT(detail.tglPutusan);
       noUpaya = detail.noPerkaraUpaya || '-';
       status = isIso(putus) ? 'Putus / Selesai' : 'Dalam Proses';
-      tahap = detail.statusAsli || (isIso(putus) ? 'Sudah Putus (Menunggu Berkas Kembali)' : (isIso(kirim) ? 'Berkas Dikirim' : 'Pernyataan ' + stage));
+      // SYS-03: tahap turunan memakai istilah terkontrol yang sama dengan
+      // excel-parser.js (bukan lagi "Berkas Dikirim" generik).
+      if (detail.statusAsli) tahap = detail.statusAsli;
+      else if (isIso(parseT(detail.tglPemberitahuanPutusan))) tahap = 'Pemberitahuan Putusan ' + stage;
+      else if (isIso(parseT(detail.tglTerimaKembali))) tahap = stage === 'Banding' ? 'Berkas Kembali dari PT.TUN' : 'Berkas Kembali dari MA';
+      else if (isIso(putus)) tahap = 'Sudah Putus (Menunggu Berkas Kembali)';
+      else if (isIso(kirim)) tahap = stage === 'Banding' ? 'Berkas Dikirim ke PT.TUN' : 'Berkas Dikirim ke MA';
+      else if (isIso(parseT(detail.tglInzage))) tahap = 'Inzage';
+      else if (isIso(parseT(detail.tglTerimaMemori)) || isIso(parseT(detail.tglTerimaKontraMemori))) tahap = 'Memori / Kontra Memori';
+      else tahap = 'Pernyataan ' + stage;
     } else if (stage === 'PK') {
       pemohon = detail.pemohonAsli || '-';
       daftar = parseT(detail.tglAktaPk);
@@ -2330,17 +2589,27 @@
       putus = parseT(detail.tglPutusan);
       noUpaya = detail.noPerkaraUpaya || '-';
       status = isIso(putus) ? 'Putus / Selesai' : 'Dalam Proses';
-      tahap = detail.statusAsli || (isIso(putus) ? 'Pemberitahuan Putusan PK' : (isIso(kirim) ? 'Berkas Dikirim ke MA' : 'Pernyataan PK'));
+      if (detail.statusAsli) tahap = detail.statusAsli;
+      else if (isIso(parseT(detail.tglPengarsipan))) tahap = 'Pemberitahuan & Arsip PK';
+      else if (isIso(parseT(detail.tglPemberitahuanPutusan))) tahap = 'Pemberitahuan Putusan PK';
+      else if (isIso(parseT(detail.tglTerimaKembali))) tahap = 'Berkas Kembali dari MA';
+      else if (isIso(putus)) tahap = 'Sudah Putus (Menunggu Berkas Kembali)';
+      else if (isIso(kirim)) tahap = 'Berkas Dikirim ke MA';
+      else if (isIso(parseT(detail.tglTerimaMemori)) || isIso(parseT(detail.tglTerimaKontraMemori))) tahap = 'Memori / Kontra Memori';
+      else tahap = 'Pernyataan PK';
     } else {
       pemohon = detail.jenisPerkara || '-';
       daftar = parseT(detail.tglPermohonan);
       kirim = parseT(detail.tglPenetapan);
       var sp = parseT(detail.tglSuratPresidenDpr);
       noUpaya = isIso(sp) ? 'Surat Presiden/DPR: ' + sp : '-';
-      var done = (detail.statusAsli || '').toLowerCase().indexOf('selesai') !== -1 || isIso(kirim);
-      putus = done ? kirim : '-';
-      status = done ? 'Putus / Selesai' : 'Dalam Proses';
-      tahap = detail.statusAsli || (done ? 'Selesai' : 'Dalam Proses');
+      // SYS-04: tanggal penetapan saja TIDAK otomatis Putus/Selesai.
+      var turunanEks = window.Sistem
+        ? window.Sistem.turunkanEksekusi(detail.statusAsli, kirim, daftar)
+        : { status: 'Dalam Proses', tahap: detail.statusAsli || 'Dalam Proses', selesai: false };
+      putus = turunanEks.selesai ? kirim : '-';
+      status = turunanEks.status;
+      tahap = turunanEks.tahap;
     }
 
     var yrEl = document.getElementById('cfTahunBuku');
@@ -2372,15 +2641,139 @@
     return payload;
   }
 
+  function tampilkanGalatForm(pesan) {
+    var errBox = document.getElementById('caseFormError');
+    errBox.textContent = pesan;
+    errBox.classList.remove('hidden');
+  }
+
+  // SYS-02: panel konfirmasi eksplisit. Nomor resmi tidak diubah diam-diam:
+  // admin memilih memakai usulan normalisasi atau tetap tulisan sendiri,
+  // dan mengakui peringatan varian/duplikat tahapan sebelum simpan lanjut.
+  function tampilkanKonfirmasiForm(peringatan, usulan, nomorTulisan) {
+    var errBox = document.getElementById('caseFormError');
+    errBox.innerHTML = '';
+    var judul = document.createElement('p');
+    judul.className = 'font-bold';
+    judul.textContent = 'Periksa sebelum menyimpan:';
+    errBox.appendChild(judul);
+    peringatan.forEach(function (w) {
+      var baris = document.createElement('p');
+      baris.textContent = '• ' + w.pesan;
+      errBox.appendChild(baris);
+    });
+    var tombolWrap = document.createElement('div');
+    tombolWrap.className = 'flex flex-wrap gap-2 mt-2';
+    function buatTombol(label, nomorFinal, utama) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = utama
+        ? 'px-3 py-1.5 rounded-lg bg-[#0FA4A4] hover:bg-[#0D8A91] text-white text-[11px] font-semibold cursor-pointer'
+        : 'px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold cursor-pointer';
+      btn.textContent = label;
+      btn.addEventListener('click', function () {
+        document.getElementById('cfNoPerkara').value = nomorFinal;
+        konfirmasiFormPerkara = {
+          nomor: nomorFinal,
+          kunciPeringatan: peringatan.map(function (w) { return w.kunci; }),
+        };
+        errBox.classList.add('hidden');
+        perbaruiPetunjukNomor();
+        var form = document.getElementById('caseForm');
+        if (form.requestSubmit) form.requestSubmit();
+        else handleCaseFormSubmit({ preventDefault: function () {} });
+      });
+      tombolWrap.appendChild(btn);
+    }
+    if (usulan && usulan !== nomorTulisan) {
+      buatTombol('Pakai usulan ' + usulan + ' & simpan', usulan, true);
+      buatTombol('Simpan dengan nomor tulisan saya', nomorTulisan, false);
+    } else {
+      buatTombol('Saya paham, tetap simpan', nomorTulisan, true);
+    }
+    var btnBatal = document.createElement('button');
+    btnBatal.type = 'button';
+    btnBatal.className = 'px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold cursor-pointer';
+    btnBatal.textContent = 'Batal, periksa lagi';
+    btnBatal.addEventListener('click', function () { errBox.classList.add('hidden'); });
+    tombolWrap.appendChild(btnBatal);
+    errBox.appendChild(tombolWrap);
+    errBox.classList.remove('hidden');
+  }
+
   function handleCaseFormSubmit(e) {
     e.preventDefault();
     var errBox = document.getElementById('caseFormError');
     errBox.classList.add('hidden');
     var payload = collectCaseFormPayload();
     if (!payload.noPerkara) {
-      errBox.textContent = 'Nomor Perkara wajib diisi.';
-      errBox.classList.remove('hidden');
+      tampilkanGalatForm('Nomor Perkara wajib diisi.');
       return;
+    }
+
+    if (window.Sistem) {
+      // SYS-03: tonggak wajib sesuai status terkontrol yang dipilih.
+      var parseT = window.ExcelParser.parseTanggalTeks;
+      var det = payload.detail || {};
+      // Status efektif: pilihan terkontrol ATAU tahap turunan jalur
+      // "Otomatis dari tanggal" (payload.tahap), agar tonggak tidak bisa
+      // dilewati hanya dengan mengosongkan status.
+      var galatTonggak = window.Sistem.validasiTonggak(
+        payload.stage, det.statusAsli || payload.tahap, {
+        tglPutusan: parseT(det.tglPutusan),
+        tglPemberitahuanPutusan: parseT(det.tglPemberitahuanPutusan),
+        tglKirimBerkas: parseT(det.tglKirimBerkas),
+      });
+      if (galatTonggak.length) {
+        tampilkanGalatForm(galatTonggak.join(' '));
+        return;
+      }
+      // SYS-02: duplikat persis dicegah; tahapan sama diperingatkan keras.
+      var dup = window.Sistem.periksaDuplikat(payload, allCases, editingCase ? editingCase.id : null);
+      if (dup.persis.length) {
+        tampilkanGalatForm('Duplikat dicegah: perkara ' + payload.noPerkara + ' pada tahapan ' +
+          payload.stage + ' dengan pemohon dan nomor upaya yang sama sudah tercatat. ' +
+          'Periksa baris yang ada sebelum menambah baris baru.');
+        return;
+      }
+      var peringatan = [];
+      var usulan = window.Sistem.usulanNormalisasiNomor(payload.noPerkara);
+      var nomorSamaDenganLama = editingCase && payload.noPerkara === editingCase.noPerkara;
+      if (usulan && usulan !== payload.noPerkara && !nomorSamaDenganLama) {
+        peringatan.push({
+          kunci: 'usulan:' + usulan,
+          pesan: 'Usulan normalisasi nomor: "' + payload.noPerkara + '" menjadi "' + usulan +
+            '". Nomor resmi tidak diubah tanpa pilihan Anda.',
+        });
+      }
+      var varian = window.Sistem.cariVarianTf(payload.noPerkara, allCases).filter(function (c) {
+        return !editingCase || c.id !== editingCase.id;
+      });
+      if (varian.length) {
+        peringatan.push({
+          kunci: 'varian:' + window.Sistem.kunciNomor(varian[0].noPerkara),
+          pesan: 'Peringatan varian TF/PU/KI: nomor mirip "' + varian[0].noPerkara +
+            '" (' + varian[0].stage + ') sudah ada di dasbor dan hanya berbeda unsur TF/PU/KI. ' +
+            'Pastikan ini bukan perkara yang sama dengan penulisan berbeda.',
+        });
+      }
+      if (dup.tahapanSama.length) {
+        peringatan.push({
+          kunci: 'dup-tahapan:' + payload.stage + ':' + window.Sistem.kunciNomor(payload.noPerkara),
+          pesan: 'Nomor ' + payload.noPerkara + ' sudah tercatat ' + dup.tahapanSama.length +
+            ' kali pada tahapan ' + payload.stage + ' dengan pemohon/nomor upaya berbeda ' +
+            '(mis. baris pencabutan). Lanjutkan hanya bila baris tambahan ini memang sah.',
+        });
+      }
+      var sudahDikonfirmasi = konfirmasiFormPerkara &&
+        konfirmasiFormPerkara.nomor === payload.noPerkara &&
+        peringatan.every(function (w) {
+          return konfirmasiFormPerkara.kunciPeringatan.indexOf(w.kunci) !== -1;
+        });
+      if (peringatan.length && !sudahDikonfirmasi) {
+        tampilkanKonfirmasiForm(peringatan, nomorSamaDenganLama ? '' : usulan, payload.noPerkara);
+        return;
+      }
     }
 
     var btn = document.getElementById('btnSubmitCaseForm');
@@ -2396,7 +2789,7 @@
         closeCaseForm();
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
-          allCases = sesudah.data.cases;
+          allCases = normalisasiKasusMasuk(sesudah.data.cases);
           syncServerArchiveMeta(sesudah.data);
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
@@ -2486,7 +2879,7 @@
         closeCaseModal();
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
-          allCases = sesudah.data.cases;
+          allCases = normalisasiKasusMasuk(sesudah.data.cases);
           syncServerArchiveMeta(sesudah.data);
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
@@ -2578,6 +2971,14 @@
     }).join('');
 
     var allWarnings = (parsed.warnings || []).slice();
+    // SYS-02/03: usulan normalisasi, varian TF/PU/KI, nomor ganda dalam
+    // file, dan tonggak wajib ditampilkan sebagai peringatan. Nomor dan
+    // status file TIDAK diubah otomatis; sinkronisasi minta konfirmasi.
+    peringatanImporSistem = window.Sistem ? window.Sistem.periksaImpor(parsed.cases, allCases) : [];
+    peringatanImporSistem.slice(0, 8).forEach(function (p) { allWarnings.push(p); });
+    if (peringatanImporSistem.length > 8) {
+      allWarnings.push('…dan ' + (peringatanImporSistem.length - 8) + ' peringatan sistem lain sejenis.');
+    }
     var yrKeys = parsed.yearBreakdown ? Object.keys(parsed.yearBreakdown).sort() : [];
     if (yrKeys.length > 1) {
       allWarnings.push('File Excel memuat tanggal dari beberapa tahun (' + yrKeys.map(function (y) { return y + ': ' + parsed.yearBreakdown[y] + ' brs'; }).join(', ') + '). Pastikan Tahun File Tujuan di bawah sudah sesuai.');
@@ -2624,7 +3025,7 @@
 
   function applyImportPreviewLocal() {
     if (!pendingImportResult) return;
-    allCases = pendingImportResult.cases;
+    allCases = normalisasiKasusMasuk(pendingImportResult.cases);
     activeYearFilter = 'ALL';
     activeCarryoverYear = null;
     activeCarryoverStatus = 'unsettled';
@@ -2666,6 +3067,14 @@
       return;
     }
 
+    if (peringatanImporSistem.length) {
+      var lanjut = window.confirm(
+        'Ada ' + peringatanImporSistem.length + ' peringatan sistem pada file impor ' +
+        '(usulan normalisasi nomor, varian TF/PU/KI, nomor ganda, dan/atau tonggak belum lengkap). ' +
+        'Nomor dan status file tidak diubah otomatis. Lanjutkan sinkronisasi apa adanya?');
+      if (!lanjut) return;
+    }
+
     var btn = document.getElementById('btnSyncToSheets');
     btn.disabled = true;
 
@@ -2675,7 +3084,7 @@
         closeImportModal();
         var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
         if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
-          allCases = sesudah.data.cases;
+          allCases = normalisasiKasusMasuk(sesudah.data.cases);
           syncServerArchiveMeta(sesudah.data);
           lastSyncText = sesudah.data.lastSync || '';
           isPreviewOverride = false;
@@ -3244,7 +3653,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.5.4-dasbor', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.6.0-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });
@@ -3266,7 +3675,7 @@
     }
     window.API.onBackgroundRefresh(function (data) {
       if (!isPreviewOverride && data && Array.isArray(data.cases)) {
-        allCases = data.cases;
+        allCases = normalisasiKasusMasuk(data.cases);
         dataLoadState = 'ready';
         dataLoadError = '';
         setDataLoadBanner();
@@ -3566,6 +3975,13 @@
       document.getElementById('btnDoughnutTahap').className = 'px-2 py-1 rounded-md text-slate-500 hover:text-[#10203A] cursor-pointer';
       renderDoughnutWidget(hitungMetrik(getDashboardScopedCases(), activeTrendYear));
     });
+
+    // SYS-01 Pencocokan TK1 (khusus admin, read-only)
+    document.getElementById('tk1Upload').addEventListener('change', handleTk1FileChange);
+    document.getElementById('tk1FilterKategori').addEventListener('change', renderTabelTk1);
+    document.getElementById('tk1CariNomor').addEventListener('input', debounce(renderTabelTk1, 200));
+    document.getElementById('btnTk1ExportCsv').addEventListener('click', exportCsvPencocokanTk1);
+    document.getElementById('cfNoPerkara').addEventListener('input', debounce(perbaruiPetunjukNomor, 250));
 
     // Audit view buttons
     document.getElementById('btnAuditViewRefresh').addEventListener('click', renderAuditWorkspace);
@@ -3910,7 +4326,7 @@
             btnMigrate.classList.remove('opacity-60');
             var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
             if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
-              allCases = sesudah.data.cases;
+              allCases = normalisasiKasusMasuk(sesudah.data.cases);
               syncServerArchiveMeta(sesudah.data);
               lastSyncText = sesudah.data.lastSync || '';
               populateYearSelectors();
@@ -3954,7 +4370,7 @@
             yfForm.reset();
             var sesudah = res && Array.isArray(res.sesudah) ? res.sesudah[0] : null;
             if (sesudah && sesudah.ok && sesudah.data && Array.isArray(sesudah.data.cases)) {
-              allCases = sesudah.data.cases;
+              allCases = normalisasiKasusMasuk(sesudah.data.cases);
               syncServerArchiveMeta(sesudah.data);
               lastSyncText = sesudah.data.lastSync || '';
               populateYearSelectors();
