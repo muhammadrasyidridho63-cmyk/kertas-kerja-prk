@@ -818,50 +818,36 @@
     var logged = isAdmin();
     var user = window.API.getUser();
 
-    var avatarEl = document.getElementById('profileAvatar');
-    var nameEl = document.getElementById('profileName');
-    var roleEl = document.getElementById('profileRole');
-    var ddTitle = document.getElementById('ddTitle');
-    var ddSub = document.getElementById('ddSub');
-    var greeting = document.getElementById('greetingHeading');
+    // Tombol Masuk Admin hanya di area konten Dasbor. Saat sudah login,
+    // tombol itu berganti status admin + tombol Keluar di tempat yang sama.
+    var btnLoginDasbor = document.getElementById('btnDashboardLogin');
+    var statusAdminDasbor = document.getElementById('dashboardAdminStatus');
+    var namaAdminDasbor = document.getElementById('dashboardAdminName');
 
     if (logged && user) {
       var displayName = user.nama || user.username || 'Administrator';
-      avatarEl.textContent = initialsOf(displayName);
-      avatarEl.className = 'w-8 h-8 rounded-full bg-[#0FA4A4] text-white text-xs font-bold flex items-center justify-center shrink-0';
-      nameEl.textContent = displayName;
-      roleEl.textContent = wajibGantiSandi()
-        ? 'Admin • wajib ganti sandi'
-        : sesiStatus === 'belum-terverifikasi' ? 'Admin • belum terverifikasi' : 'Admin PTUN.PLG';
-      ddTitle.textContent = displayName;
-      ddSub.textContent = wajibGantiSandi()
-        ? 'Sandi sementara wajib diganti sebelum mengubah data (' + (user.username || 'admin') + ')'
-        : sesiStatus === 'memeriksa'
-        ? 'Memeriksa sesi Admin…'
-        : sesiStatus === 'belum-terverifikasi'
-          ? 'Sesi belum terverifikasi, jaringan bermasalah (' + (user.username || 'admin') + ')'
-          : 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
+      if (namaAdminDasbor) {
+        namaAdminDasbor.textContent = displayName + (wajibGantiSandi()
+          ? ' • wajib ganti sandi'
+          : sesiStatus === 'belum-terverifikasi' ? ' • belum terverifikasi' : ' • Admin');
+        namaAdminDasbor.title = 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
+      }
       document.getElementById('adminModalSubtitle').textContent = 'Masuk sebagai ' + displayName + ' (' + user.username + ')';
     } else {
-      avatarEl.textContent = 'PB';
-      avatarEl.className = 'w-8 h-8 rounded-full bg-[#0B1F3A] text-white text-xs font-bold flex items-center justify-center shrink-0';
-      nameEl.textContent = 'Mode Publik';
-      roleEl.textContent = 'Masuk Admin';
-      ddTitle.textContent = 'Akses Publik / Pimpinan';
-      ddSub.textContent = 'Masuk sebagai Admin untuk CRUD';
       document.getElementById('adminModalSubtitle').textContent = 'Hubungkan Google Apps Script REST API';
+    }
+    if (btnLoginDasbor) btnLoginDasbor.classList.toggle('hidden', logged);
+    if (statusAdminDasbor) {
+      statusAdminDasbor.classList.toggle('hidden', !logged);
+      statusAdminDasbor.classList.toggle('flex', logged);
     }
 
     applyBrandingUI();
 
-    document.getElementById('ddLogin').classList.toggle('hidden', logged);
-    document.getElementById('ddLogout').classList.toggle('hidden', !logged);
-    var navLoginBtn = document.getElementById('btnNavLogin');
-    if (navLoginBtn) navLoginBtn.classList.toggle('hidden', logged);
     document.getElementById('btnAddCaseTable').classList.toggle('hidden', !logged);
     document.getElementById('thAdminActions').classList.toggle('hidden', !logged);
     // P0: pengaturan, ekspor, dan impor hanya tampil untuk admin.
-    ['btnNavSettings', 'btnSidebarPromo', 'ddAdminPanel', 'qaExportCsv', 'btnExportCsv', 'qaImportExcel'].forEach(function (id) {
+    ['btnNavSettings', 'btnSidebarPromo', 'qaExportCsv', 'btnExportCsv', 'qaImportExcel'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.classList.toggle('hidden', !logged);
     });
@@ -3221,7 +3207,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.5.0-dasbor', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.5.1-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });
@@ -3265,12 +3251,6 @@
 
     // Delegasi klik global aman (tanpa inline onclick)
     document.body.addEventListener('click', function (e) {
-      // Tutup dropdown profil bila klik di luar
-      var dd = document.getElementById('profileDropdown');
-      if (dd && !dd.classList.contains('hidden') && !e.target.closest('#btnProfileMenu') && !e.target.closest('#profileDropdown')) {
-        dd.classList.add('hidden');
-      }
-
       var coStatusBtn = e.target.closest('[data-co-status]');
       if (coStatusBtn) {
         activeCarryoverStatus = coStatusBtn.getAttribute('data-co-status');
@@ -3349,7 +3329,6 @@
     document.getElementById('mobileSidebarBackdrop').addEventListener('click', closeMobileSidebar);
 
     // Sidebar actions
-    document.getElementById('btnNavLogin').addEventListener('click', function () { closeMobileSidebar(); openLoginModal(); });
     document.getElementById('btnNavSettings').addEventListener('click', function () { closeMobileSidebar(); openAdminModal('koneksi'); });
     document.getElementById('qaPlusIcon').addEventListener('click', function () { closeMobileSidebar(); triggerAddCaseFlow(); });
     document.getElementById('qaAddCase').addEventListener('click', function () { closeMobileSidebar(); triggerAddCaseFlow(); });
@@ -3370,22 +3349,9 @@
       });
     });
 
-    // Profile dropdown
-    document.getElementById('btnProfileMenu').addEventListener('click', function (e) {
-      e.stopPropagation();
-      document.getElementById('profileDropdown').classList.toggle('hidden');
-      refreshIcons();
-    });
-    document.getElementById('ddLogin').addEventListener('click', function () {
-      document.getElementById('profileDropdown').classList.add('hidden');
-      openLoginModal();
-    });
-    document.getElementById('ddAdminPanel').addEventListener('click', function () {
-      document.getElementById('profileDropdown').classList.add('hidden');
-      openAdminModal('koneksi');
-    });
-    document.getElementById('ddLogout').addEventListener('click', function () {
-      document.getElementById('profileDropdown').classList.add('hidden');
+    // Masuk Admin dari area Dasbor membuka modal login yang sudah ada.
+    document.getElementById('btnDashboardLogin').addEventListener('click', openLoginModal);
+    document.getElementById('btnDashboardLogout').addEventListener('click', function () {
       window.API.logout().then(function () {
         sesiStatus = 'publik';
         updateAuthUI();
@@ -3983,7 +3949,6 @@
           if (teratas.id === 'loginModal') closeLoginModal();
           else tutupModal(teratas.id);
         } else {
-          document.getElementById('profileDropdown').classList.add('hidden');
           closeMobileSidebar();
         }
         return;
