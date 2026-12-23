@@ -61,7 +61,7 @@
 
   <!-- SheetJS tidak dimuat di awal. excel-parser.js memuatnya malas hanya saat impor Excel. -->
 
-  <link rel="stylesheet" href="css/style.css?v=3.5.1" />
+  <link rel="stylesheet" href="css/style.css?v=3.5.2" />
 </head>
 <body class="min-h-screen antialiased text-[#10203A]">
   <!-- Progress Bar Atas -->
@@ -238,6 +238,31 @@
         </button>
       </div>
     </div>
+    <!-- Masuk Admin di sisi bawah sidebar; berganti status + Keluar saat sudah login -->
+    <div class="px-3.5 pb-3.5 shrink-0">
+      <button
+        id="btnSidebarLogin"
+        type="button"
+        class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] rounded-2xl text-[13px] font-bold bg-[#163A6B] hover:bg-[#1D4A87] text-white border border-[#2A4E7E] shadow-md transition-colors cursor-pointer"
+      >
+        <i data-lucide="log-in" class="w-4 h-4 shrink-0"></i>
+        <span>Masuk Admin</span>
+      </button>
+      <div id="sidebarAdminStatus" class="hidden flex-col gap-2">
+        <span class="w-full inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-semibold bg-[#EDFBFB] text-[#0B6F78] border border-[#CBEFEE]">
+          <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
+          <span id="sidebarAdminName" class="truncate">Admin</span>
+        </span>
+        <button
+          id="btnSidebarLogout"
+          type="button"
+          class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-bold bg-white/5 hover:bg-rose-500/15 text-rose-300 border border-rose-400/40 transition-colors cursor-pointer"
+        >
+          <i data-lucide="log-out" class="w-4 h-4 shrink-0"></i>
+          <span>Keluar</span>
+        </button>
+      </div>
+    </div>
   </aside>
 
   <!-- =================================================================== -->
@@ -353,29 +378,6 @@
 
           <!-- Pill Filters kanan (Persis Date Pill + Filters Button di Referensi) -->
           <div class="flex items-center gap-2 flex-wrap no-print">
-            <!-- Masuk Admin hanya di area Dasbor; berganti status + Keluar saat sudah login -->
-            <button
-              id="btnDashboardLogin"
-              type="button"
-              class="no-print inline-flex items-center gap-1.5 px-4 py-2 min-h-[36px] rounded-xl text-xs font-bold bg-[#0B1F3A] hover:bg-[#12325E] text-white shadow-sm transition-colors cursor-pointer"
-            >
-              <i data-lucide="log-in" class="w-4 h-4"></i>
-              <span>Masuk Admin</span>
-            </button>
-            <div id="dashboardAdminStatus" class="hidden no-print items-center gap-2">
-              <span class="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-semibold bg-[#EDFBFB] text-[#0B6F78] border border-[#CBEFEE]">
-                <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
-                <span id="dashboardAdminName" class="max-w-[160px] truncate">Admin</span>
-              </span>
-              <button
-                id="btnDashboardLogout"
-                type="button"
-                class="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-bold bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 transition-colors cursor-pointer"
-              >
-                <i data-lucide="log-out" class="w-4 h-4"></i>
-                <span>Keluar</span>
-              </button>
-            </div>
             <button
               id="btnResetPreview"
               type="button"
@@ -1022,7 +1024,7 @@
           <i data-lucide="external-link" class="w-3 h-3"></i>
         </a>
       </div>
-      <span class="flex items-center gap-3 flex-wrap justify-center sm:justify-end"><a href="../" class="font-semibold text-[#0FA4A4] hover:underline">Halaman Depan</a><span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.1</span> &bull; Frontend v3.5.1</span></span>
+      <span class="flex items-center gap-3 flex-wrap justify-center sm:justify-end"><a href="../" class="font-semibold text-[#0FA4A4] hover:underline">Halaman Depan</a><span><span id="footerSyncInfo">Google Sheets Database &bull; GAS REST API v2.1</span> &bull; Frontend v3.5.2</span></span>
     </footer>
   </div>
 
@@ -1841,10 +1843,10 @@
   </div>
 
   <!-- Scripts -->
-  <script defer src="js/config.js?v=3.5.1"></script>
-  <script defer src="js/api.js?v=3.5.1"></script>
-  <script defer src="js/excel-parser.js?v=3.5.1"></script>
-  <script defer src="js/analytics.js?v=3.5.1"></script>
-  <script defer src="js/app.js?v=3.5.1"></script>
+  <script defer src="js/config.js?v=3.5.2"></script>
+  <script defer src="js/api.js?v=3.5.2"></script>
+  <script defer src="js/excel-parser.js?v=3.5.2"></script>
+  <script defer src="js/analytics.js?v=3.5.2"></script>
+  <script defer src="js/app.js?v=3.5.2"></script>
 </body>
 </html>

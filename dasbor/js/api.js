@@ -247,7 +247,7 @@
     if (dataContohPromise) return dataContohPromise;
     dataContohPromise = new Promise(function (resolve) {
       var s = document.createElement('script');
-      s.src = 'js/seed-fallback.js?v=3.5.1';
+      s.src = 'js/seed-fallback.js?v=3.5.2';
       s.onload = function () {
         resolve(Array.isArray(window.SEED_FALLBACK_CASES) ? window.SEED_FALLBACK_CASES : []);
       };

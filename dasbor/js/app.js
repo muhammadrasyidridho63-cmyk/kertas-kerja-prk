@@ -818,28 +818,28 @@
     var logged = isAdmin();
     var user = window.API.getUser();
 
-    // Tombol Masuk Admin hanya di area konten Dasbor. Saat sudah login,
+    // Tombol Masuk Admin di sisi bawah sidebar. Saat sudah login,
     // tombol itu berganti status admin + tombol Keluar di tempat yang sama.
-    var btnLoginDasbor = document.getElementById('btnDashboardLogin');
-    var statusAdminDasbor = document.getElementById('dashboardAdminStatus');
-    var namaAdminDasbor = document.getElementById('dashboardAdminName');
+    var btnLoginSidebar = document.getElementById('btnSidebarLogin');
+    var statusAdminSidebar = document.getElementById('sidebarAdminStatus');
+    var namaAdminSidebar = document.getElementById('sidebarAdminName');
 
     if (logged && user) {
       var displayName = user.nama || user.username || 'Administrator';
-      if (namaAdminDasbor) {
-        namaAdminDasbor.textContent = displayName + (wajibGantiSandi()
+      if (namaAdminSidebar) {
+        namaAdminSidebar.textContent = displayName + (wajibGantiSandi()
           ? ' • wajib ganti sandi'
           : sesiStatus === 'belum-terverifikasi' ? ' • belum terverifikasi' : ' • Admin');
-        namaAdminDasbor.title = 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
+        namaAdminSidebar.title = 'Sesi Admin Aktif (' + (user.username || 'admin') + ')';
       }
       document.getElementById('adminModalSubtitle').textContent = 'Masuk sebagai ' + displayName + ' (' + user.username + ')';
     } else {
       document.getElementById('adminModalSubtitle').textContent = 'Hubungkan Google Apps Script REST API';
     }
-    if (btnLoginDasbor) btnLoginDasbor.classList.toggle('hidden', logged);
-    if (statusAdminDasbor) {
-      statusAdminDasbor.classList.toggle('hidden', !logged);
-      statusAdminDasbor.classList.toggle('flex', logged);
+    if (btnLoginSidebar) btnLoginSidebar.classList.toggle('hidden', logged);
+    if (statusAdminSidebar) {
+      statusAdminSidebar.classList.toggle('hidden', !logged);
+      statusAdminSidebar.classList.toggle('flex', logged);
     }
 
     applyBrandingUI();
@@ -3207,7 +3207,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.5.1-dasbor', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.5.2-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });
@@ -3349,9 +3349,9 @@
       });
     });
 
-    // Masuk Admin dari area Dasbor membuka modal login yang sudah ada.
-    document.getElementById('btnDashboardLogin').addEventListener('click', openLoginModal);
-    document.getElementById('btnDashboardLogout').addEventListener('click', function () {
+    // Masuk Admin dari bawah sidebar membuka modal login yang sudah ada.
+    document.getElementById('btnSidebarLogin').addEventListener('click', function () { closeMobileSidebar(); openLoginModal(); });
+    document.getElementById('btnSidebarLogout').addEventListener('click', function () {
       window.API.logout().then(function () {
         sesiStatus = 'publik';
         updateAuthUI();
