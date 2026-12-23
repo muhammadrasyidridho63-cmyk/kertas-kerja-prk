@@ -1,0 +1,107 @@
+/**
+ * seed-fallback.js
+ * Data CONTOH anonim untuk mode contoh lokal, dipakai hanya bila
+ * GAS_API_URL belum dikonfigurasi. Berkas ini dimuat malas (lazy)
+ * oleh api.js pada mode itu saja, tidak di halaman publik live.
+ *
+ * Seluruh nama, nomor, dan tanggal di bawah adalah karangan contoh.
+ * Jangan pernah mengisi berkas ini dengan data perkara riil.
+ */
+
+window.SEED_FALLBACK_CASES = [
+  {
+    id: 'CONTOH-BND-001',
+    no: 1,
+    stage: 'Banding',
+    noPerkara: 'CONTOH-001/Banding',
+    pemohon: 'Pemohon Contoh A',
+    daftar: '2026-01-05',
+    kirim: '2026-01-26',
+    noUpaya: 'CONTOH-001/Upaya-Banding',
+    putus: '2026-03-02',
+    status: 'Putus / Selesai',
+    tahap: 'Pemberitahuan Putusan Banding (contoh)',
+    detail: {
+      aktaPemohon: '5 Januari 2026\nPemohon Contoh A',
+      tglPemberitahuanPernyataan: '2026-01-05',
+      tglTerimaMemori: '2026-01-12',
+      tglPemberitahuanMemori: '2026-01-14',
+      tglTerimaKontraMemori: '2026-01-21',
+      tglPemberitahuanKontraMemori: '2026-01-22',
+      tglInzage: '2026-01-23',
+      tglKirimBerkas: '2026-01-26',
+      noPerkaraUpaya: 'CONTOH-001/Upaya-Banding',
+      tglPutusan: '2026-03-02',
+      tglTerimaKembali: '2026-03-09',
+      tglPemberitahuanPutusan: '2026-03-10',
+      statusAsli: 'Pemberitahuan Putusan Banding (contoh)',
+    },
+  },
+  {
+    id: 'CONTOH-KAS-001',
+    no: 1,
+    stage: 'Kasasi',
+    noPerkara: 'CONTOH-002/Kasasi',
+    pemohon: 'Pemohon Contoh B',
+    daftar: '2026-02-02',
+    kirim: '2026-03-02',
+    noUpaya: 'CONTOH-002/Upaya-Kasasi',
+    putus: '',
+    status: 'Dalam Proses',
+    tahap: 'Berkas Dikirim (contoh)',
+    detail: {
+      aktaPemohon: '2 Februari 2026\nPemohon Contoh B',
+      tglPemberitahuanPernyataan: '2026-02-02',
+      tglTerimaMemori: '2026-02-09',
+      tglPemberitahuanMemori: '2026-02-11',
+      tglTerimaKontraMemori: '2026-02-18',
+      tglPemberitahuanKontraMemori: '2026-02-19',
+      tglKirimBerkas: '2026-03-02',
+      noPerkaraUpaya: 'CONTOH-002/Upaya-Kasasi',
+      statusAsli: 'Berkas Dikirim (contoh)',
+    },
+  },
+  {
+    id: 'CONTOH-PK-001',
+    no: 1,
+    stage: 'PK',
+    noPerkara: 'CONTOH-003/PK',
+    pemohon: 'Pemohon Contoh C',
+    daftar: '2026-03-02',
+    kirim: '',
+    noUpaya: '',
+    putus: '',
+    status: 'Dalam Proses',
+    tahap: 'Pernyataan PK (contoh)',
+    detail: {
+      pemohonAsli: 'Pemohon Contoh C',
+      tglAktaPk: '2026-03-02',
+      tglPemberitahuanPernyataan: '2026-03-02',
+      tglTerimaMemori: '2026-03-09',
+      tglPemberitahuanMemori: '2026-03-11',
+      statusAsli: 'Pernyataan PK (contoh)',
+    },
+  },
+  {
+    id: 'CONTOH-EKS-001',
+    no: 1,
+    stage: 'Eksekusi',
+    noPerkara: 'CONTOH-004/Eksekusi',
+    pemohon: 'Jenis Perkara Contoh',
+    daftar: '2026-01-12',
+    kirim: '2026-02-16',
+    noUpaya: '',
+    putus: '2026-02-16',
+    status: 'Putus / Selesai',
+    tahap: 'Selesai (contoh)',
+    detail: {
+      jenisPerkara: 'Jenis Perkara Contoh',
+      tglSkBht: '2026-01-05',
+      tglPemberitahuanBht: '2026-01-07',
+      tglPermohonan: '2026-01-12',
+      tglPanggilan: '2026-01-26',
+      tglPenetapan: '2026-02-16',
+      statusAsli: 'Selesai (contoh)',
+    },
+  },
+];
