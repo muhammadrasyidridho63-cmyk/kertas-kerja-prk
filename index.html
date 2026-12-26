@@ -210,6 +210,9 @@ h2{font-size:clamp(1.9rem,3.8vw,2.7rem); line-height:1.2; letter-spacing:-.015em
 .stage-body{padding:20px 22px 24px}
 .stage-tag{display:inline-block; font-size:.7rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase;
   color:var(--blue); background:var(--soft-2); border-radius:999px; padding:4px 11px; margin-bottom:10px}
+.stage-card[data-stage="ks"] .stage-tag{color:#c2410c; background:var(--orange-soft)}
+.stage-card[data-stage="pk"] .stage-tag{color:#6d28d9; background:#f3e8ff}
+.stage-card[data-stage="ek"] .stage-tag{color:#047857; background:#d1fae5}
 .stage-body .stage-name{display:block; margin:0 0 7px; font-size:1.12rem; font-weight:800}
 .stage-body .stage-desc{display:block; margin:0; color:var(--muted); font-size:.93rem}
 .stage-detail{margin-top:26px; background:var(--soft); border:1px solid var(--line); border-radius:18px; padding:32px 34px;
@@ -587,7 +590,7 @@ footer ul svg{color:var(--orange-2); flex:0 0 auto}
         <button class="stage-card" type="button" data-stage="pk" aria-pressed="false">
           <span class="stage-art"><span class="big">PK</span></span>
           <span class="stage-body" style="display:block">
-            <span class="stage-tag">Tahap PK</span>
+            <span class="stage-tag">Tahap Peninjauan Kembali</span>
             <span class="stage-name">Peninjauan Kembali</span>
             <span class="stage-desc">Berkas perkara pada tahap peninjauan kembali.</span>
           </span>
