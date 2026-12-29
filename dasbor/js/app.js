@@ -3257,8 +3257,9 @@
     if (stage === 'Banding' || stage === 'Kasasi') {
       daftar = parseT(detail.aktaPemohon);
       if (daftar === '-') daftar = parseT(detail.tglPemberitahuanPernyataan);
-      var lines = (detail.aktaPemohon || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
-      pemohon = lines.filter(function (l) { return parseT(l) === '-'; }).join(' / ') || '-';
+      // Satu pintu dengan parser Excel: hanya baris yang murni tanggal yang
+      // dibuang, sehingga baris campuran "tanggal + nama" tidak ikut terbuang.
+      pemohon = window.ExcelParser.ekstrakPemohonBersih(detail.aktaPemohon || '');
       kirim = parseT(detail.tglKirimBerkas);
       putus = parseT(detail.tglPutusan);
       noUpaya = detail.noPerkaraUpaya || '-';
@@ -4763,7 +4764,7 @@
     // tidak pernah disimpan service worker.
     if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js?v=3.7.0-dasbor', { scope: './' })
+        navigator.serviceWorker.register('sw.js?v=3.7.3-dasbor', { scope: './' })
           .then(function (reg) { if (reg && reg.update) reg.update(); })
           .catch(function () { /* PWA bersifat peningkatan, aplikasi tetap jalan tanpa service worker. */ });
       });

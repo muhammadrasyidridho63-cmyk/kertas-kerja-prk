@@ -553,5 +553,6 @@
     parseWorkbookToCases: parseWorkbookToCases,
     parseTanggalTeks: parseTanggalTeks,
     isValidIso: isValidIso,
+    ekstrakPemohonBersih: ekstrakPemohonBersih,
   };
 })();

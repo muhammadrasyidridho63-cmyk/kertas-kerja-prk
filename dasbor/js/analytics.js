@@ -12,11 +12,16 @@
     if (!str || typeof str !== 'string') return false;
     var s = str.trim();
     if (!s || s === '-') return false;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-      var d = new Date(s + 'T00:00:00');
-      return !isNaN(d.getTime());
-    }
-    return false;
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return false;
+    var y = Number(m[1]);
+    var mo = Number(m[2]);
+    var da = Number(m[3]);
+    var d = new Date(Date.UTC(y, mo - 1, da));
+    return !isNaN(d.getTime()) &&
+      d.getUTCFullYear() === y &&
+      d.getUTCMonth() === mo - 1 &&
+      d.getUTCDate() === da;
   }
 
   function parseAnyDateIso(val) {
@@ -399,10 +404,18 @@
       var hasP = stList.indexOf('PK') !== -1;
       var hasE = stList.indexOf('Eksekusi') !== -1;
       if (hasB && hasK) bandingToKasasiNums.push(noPerkara);
-      if (hasP && hasE) parallelLinks.push({ noPerkara: noPerkara, stages: ['PK', 'Eksekusi'] });
-      else if (hasK && hasP) parallelLinks.push({ noPerkara: noPerkara, stages: ['Kasasi', 'PK'] });
-      else if (hasK && hasE) parallelLinks.push({ noPerkara: noPerkara, stages: ['Kasasi', 'Eksekusi'] });
-      else if (hasB && hasP) parallelLinks.push({ noPerkara: noPerkara, stages: ['Banding', 'PK'] });
+      // Semua tahapan yang muncul untuk nomor yang sama dicatat dalam satu
+      // tautan berurutan (tidak lagi terpotong satu pasangan prioritas).
+      var presentStages = [];
+      if (hasB) presentStages.push('Banding');
+      if (hasK) presentStages.push('Kasasi');
+      if (hasP) presentStages.push('PK');
+      if (hasE) presentStages.push('Eksekusi');
+      var onlyBandingKasasi = presentStages.length === 2 &&
+        presentStages[0] === 'Banding' && presentStages[1] === 'Kasasi';
+      if (presentStages.length > 1 && !onlyBandingKasasi) {
+        parallelLinks.push({ noPerkara: noPerkara, stages: presentStages });
+      }
     });
 
     // Monitoring perkara putus yang menunggu berkas kembali
